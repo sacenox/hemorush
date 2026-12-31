@@ -1,0 +1,16 @@
+[
+  { "id": 0, "path": "./models/velodrome-floor.glb" },
+  { "id": 1, "path": "./models/velodrome-floor-stripe.glb" },
+  { "id": 2, "path": "./models/velodrome-halfpipe.glb" },
+  { "id": 3, "path": "./models/velodrome-ramp.glb" },
+  { "id": 4, "path": "./models/velodrome-wall.glb" },
+  { "id": 5, "path": "./models/velodrome-pylon-256.glb" },
+  { "id": 6, "path": "./models/velodrome-pylon-512.glb" },
+  { "id": 7, "path": "./models/velodrome-pylon-1024.glb" },
+  { "id": 8, "path": "./models/velodrome-jumppad.glb" },
+  { "id": 9, "path": "./models/launcher-vm.glb" },
+  { "id": 10, "path": "./models/rocket.glb" },
+  { "id": 11, "path": "./models/rocket-overdrive.glb" },
+  { "id": 12, "path": "./models/vial-pack.glb" },
+  { "id": 13, "path": "./models/sprinter.glb" }
+]

@@ -1,0 +1,7 @@
+Package {
+    name: "hemorush.sfx_gen"
+    src: "."
+    entry: "hemorush.sfx_gen.main"
+    caps: [.Fs, .Stdio]
+    test_caps: [.Fs, .Stdio]
+}

@@ -1,0 +1,360 @@
+namespace hemorush.sfx_gen
+
+pub struct SfxError {
+    pub message: str
+}
+
+const SR: f64 = 22050.0
+const SR_U32: u32 = 22050
+const TAU: f64 = 6.283185307179586
+
+fn push_u16_le(mut out: Vec<u8>, v: u16) {
+    out.push((v & 0xFFu16).to_u8())
+    out.push(((v >> 8) & 0xFFu16).to_u8())
+}
+
+fn push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 0xFFu32).to_u8())
+    out.push(((v >> 8) & 0xFFu32).to_u8())
+    out.push(((v >> 16) & 0xFFu32).to_u8())
+    out.push(((v >> 24) & 0xFFu32).to_u8())
+}
+
+fn push_tag(mut out: Vec<u8>, tag: str) {
+    for i in 0u64..4u64 {
+        out.push(tag.byte(i))
+    }
+}
+
+fn next_noise(mut rng: u32) -> f64 {
+    let x = rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    if x == 0u32 { x = 0x9E37_79B9u32 }
+    rng = x
+    ((x & 0xFFFFu32).to_f64() / 32767.5) - 1.0
+}
+
+fn clamp1(x: f64) -> f64 {
+    if x < -1.0 { -1.0 } else if x > 1.0 { 1.0 } else { x }
+}
+
+fn soft_clip(x: f64) -> f64 {
+    let a = x * 1.15
+    a / (1.0 + std.f64.abs(a) * 0.42)
+}
+
+fn env_ad(t: f64, att: f64, dec: f64) -> f64 {
+    let a = if att > 1.0e-6 { std.f64.min(1.0, t / att) } else { 1.0 }
+    let d = std.f64.exp(-t / std.f64.max(dec, 1.0e-4))
+    a * d
+}
+
+fn write_wav(path: str, samples: [f64]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let n = samples.len
+    let peak: f64 = 0.001
+    for i in 0u64..n {
+        let a = std.f64.abs(samples[i])
+        if a > peak { peak = a }
+    }
+    let norm = if peak > 0.92 { 0.92 / peak } else { 1.0 }
+    let data_bytes = (n * 2).to_u32()
+    let out = Vec.with_capacity<u8>(44 + n * 2)
+    push_tag(mut out, "RIFF")
+    push_u32_le(mut out, 36u32 + data_bytes)
+    push_tag(mut out, "WAVE")
+    push_tag(mut out, "fmt ")
+    push_u32_le(mut out, 16u32)
+    push_u16_le(mut out, 1u16)
+    push_u16_le(mut out, 1u16)
+    push_u32_le(mut out, SR_U32)
+    push_u32_le(mut out, SR_U32 * 2u32)
+    push_u16_le(mut out, 2u16)
+    push_u16_le(mut out, 16u16)
+    push_tag(mut out, "data")
+    push_u32_le(mut out, data_bytes)
+    for i in 0u64..n {
+        let s = clamp1(samples[i] * norm)
+        let q = std.f64.round(s * 32767.0).to_i32()
+        let v = if q < -32768 { -32768 } else if q > 32767 { 32767 } else { q }
+        let u = (v & 0xFFFF).to_u16()
+        push_u16_le(mut out, u)
+    }
+    std.sys.Fs.write(path, out)?
+}
+
+fn synth_rocket_fire() -> Vec<f64> {
+    let n = (SR * 0.36).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x1122_3344u32
+    let phase: f64 = 0.0
+    let lp: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 170.0 * std.f64.exp(-t * 14.0) + 46.0
+        phase += TAU * f / SR
+        let thump = std.f64.sin(phase) * env_ad(t, 0.004, 0.095) * 0.85
+        let click = std.f64.sin(TAU * 1180.0 * t) * env_ad(t, 0.001, 0.012) * 0.45
+        let raw_n = next_noise(mut rng)
+        lp = lp + 0.24 * (raw_n - lp)
+        let hiss = (raw_n - lp * 0.45) * env_ad(t, 0.012, 0.11) * 0.55
+        buf.push(soft_clip(thump + click + hiss))
+    }
+    buf
+}
+
+fn synth_rocket_overdrive() -> Vec<f64> {
+    let n = (SR * 0.42).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x2233_4455u32
+    let p1: f64 = 0.0
+    let p2: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f1 = 260.0 * std.f64.exp(-t * 11.0) + 64.0
+        let f2 = 620.0 + 980.0 * std.f64.exp(-t * 16.0)
+        p1 += TAU * f1 / SR
+        p2 += TAU * f2 / SR
+        let punch = std.f64.sin(p1) * env_ad(t, 0.002, 0.11) * 0.85
+        let rail = (std.f64.sin(p2) + 0.4 * std.f64.sin(p2 * 2.02)) * env_ad(t, 0.003, 0.085) * 0.52
+        let crack = next_noise(mut rng) * env_ad(t, 0.002, 0.075) * 0.48
+        buf.push(soft_clip(punch + rail + crack))
+    }
+    buf
+}
+
+fn synth_explosion() -> Vec<f64> {
+    let n = (SR * 0.62).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x3344_5566u32
+    let phase: f64 = 0.0
+    let lp1: f64 = 0.0
+    let lp2: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 130.0 * std.f64.exp(-t * 9.0) + 34.0
+        phase += TAU * f / SR
+        let sub = std.f64.sin(phase) * env_ad(t, 0.003, 0.18) * 0.95
+        let raw_n = next_noise(mut rng)
+        lp1 = lp1 + 0.14 * (raw_n - lp1)
+        lp2 = lp2 + 0.04 * (raw_n - lp2)
+        let roar = (lp1 * 0.75 + lp2 * 1.15 + raw_n * 0.25) * env_ad(t, 0.005, 0.19)
+        let snap = raw_n * env_ad(t, 0.001, 0.018) * 0.55
+        buf.push(soft_clip(sub + roar + snap))
+    }
+    buf
+}
+
+fn synth_midair_gib() -> Vec<f64> {
+    let n = (SR * 0.48).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x4455_6677u32
+    let p: f64 = 0.0
+    let lp: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 210.0 * std.f64.exp(-t * 16.0) + 52.0
+        p += TAU * f / SR
+        let pop = std.f64.sin(p) * env_ad(t, 0.002, 0.085) * 0.85
+        let raw_n = next_noise(mut rng)
+        lp = lp + 0.30 * (raw_n - lp)
+        let mod_w = 0.55 + 0.45 * std.f64.sin(TAU * 42.0 * t)
+        let splash = (raw_n - lp * 0.3) * mod_w * env_ad(t, 0.004, 0.14) * 0.75
+        let clang = std.f64.sin(TAU * 1480.0 * t) * std.f64.sin(TAU * 310.0 * t) * env_ad(t, 0.001, 0.055) * 0.45
+        buf.push(soft_clip(pop + splash + clang))
+    }
+    buf
+}
+
+fn bell_note(t: f64, onset: f64, freq: f64, dec: f64, amp: f64) -> f64 {
+    if t < onset { return 0.0 }
+    let dt = t - onset
+    let e = env_ad(dt, 0.003, dec)
+    let s1 = std.f64.sin(TAU * freq * dt)
+    let s2 = std.f64.sin(TAU * freq * 2.0 * dt) * 0.35
+    let s3 = std.f64.sin(TAU * freq * 3.01 * dt) * 0.14 * std.f64.exp(-dt * 12.0)
+    (s1 + s2 + s3) * e * amp
+}
+
+fn synth_tier_bronze() -> Vec<f64> {
+    let n = (SR * 0.42).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let s = bell_note(t, 0.0, 523.25, 0.16, 0.65) + bell_note(t, 0.035, 659.25, 0.18, 0.48)
+        buf.push(soft_clip(s))
+    }
+    buf
+}
+
+fn synth_tier_silver() -> Vec<f64> {
+    let n = (SR * 0.52).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let s = bell_note(t, 0.0, 587.33, 0.16, 0.58)
+            + bell_note(t, 0.065, 880.0, 0.24, 0.68)
+        buf.push(soft_clip(s))
+    }
+    buf
+}
+
+fn synth_tier_gold() -> Vec<f64> {
+    let n = (SR * 0.68).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let s = bell_note(t, 0.0, 587.33, 0.18, 0.52)
+            + bell_note(t, 0.06, 739.99, 0.20, 0.55)
+            + bell_note(t, 0.12, 1174.66, 0.32, 0.72)
+        buf.push(soft_clip(s))
+    }
+    buf
+}
+
+fn synth_tier_platinum() -> Vec<f64> {
+    let n = (SR * 0.90).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let s = bell_note(t, 0.0, 523.25, 0.22, 0.48)
+            + bell_note(t, 0.055, 659.25, 0.24, 0.50)
+            + bell_note(t, 0.11, 783.99, 0.28, 0.55)
+            + bell_note(t, 0.165, 1046.50, 0.42, 0.68)
+            + bell_note(t, 0.22, 1567.98, 0.46, 0.52)
+            + std.f64.sin(TAU * 130.81 * t) * env_ad(t, 0.04, 0.35) * 0.35
+        buf.push(soft_clip(s))
+    }
+    buf
+}
+
+fn synth_stomp() -> Vec<f64> {
+    let n = (SR * 0.45).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x5566_7788u32
+    let p: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 220.0 * std.f64.exp(-t * 22.0) + 38.0
+        p += TAU * f / SR
+        let anvil = std.f64.sin(p) * env_ad(t, 0.001, 0.15) * 0.95
+        let ring = (std.f64.sin(TAU * 412.0 * t) + 0.6 * std.f64.sin(TAU * 876.0 * t)) * env_ad(t, 0.001, 0.09) * 0.42
+        let crunch = next_noise(mut rng) * env_ad(t, 0.001, 0.045) * 0.65
+        buf.push(soft_clip(anvil + ring + crunch))
+    }
+    buf
+}
+
+fn synth_vial_pickup() -> Vec<f64> {
+    let n = (SR * 0.34).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let clink = bell_note(t, 0.0, 1760.0, 0.06, 0.45) + bell_note(t, 0.045, 2349.32, 0.12, 0.52)
+        let sweep_f = 420.0 + 760.0 * std.f64.min(1.0, t / 0.14)
+        let slurp = std.f64.sin(TAU * sweep_f * t) * env_ad(t, 0.008, 0.09) * 0.35
+        buf.push(soft_clip(clink + slurp))
+    }
+    buf
+}
+
+fn synth_overdrive_on() -> Vec<f64> {
+    let n = (SR * 0.85).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let p: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 140.0 + 820.0 * std.f64.min(1.0, t * 1.65)
+        p += TAU * f / SR
+        let turbine = (std.f64.sin(p) + 0.35 * std.f64.sin(p * 2.0)) * env_ad(t, 0.04, 0.32) * 0.55
+        let chord = bell_note(t, 0.18, 523.25, 0.38, 0.45)
+            + bell_note(t, 0.22, 783.99, 0.40, 0.45)
+            + bell_note(t, 0.26, 1318.51, 0.45, 0.55)
+        buf.push(soft_clip(turbine + chord))
+    }
+    buf
+}
+
+fn synth_jumppad() -> Vec<f64> {
+    let n = (SR * 0.42).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x6677_8899u32
+    let p: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 120.0 + 540.0 * (1.0 - std.f64.exp(-t * 9.0))
+        p += TAU * f / SR
+        let boing = std.f64.sin(p) * env_ad(t, 0.005, 0.15) * 0.72
+        let air = next_noise(mut rng) * env_ad(t, 0.015, 0.14) * 0.38
+        buf.push(soft_clip(boing + air))
+    }
+    buf
+}
+
+fn synth_jump() -> Vec<f64> {
+    let n = (SR * 0.16).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let p: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 185.0 + 260.0 * std.f64.min(1.0, t / 0.08)
+        p += TAU * f / SR
+        let snap = std.f64.sin(p) * env_ad(t, 0.002, 0.045) * 0.65
+        buf.push(soft_clip(snap))
+    }
+    buf
+}
+
+fn synth_land() -> Vec<f64> {
+    let n = (SR * 0.16).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x7788_99AAu32
+    let p: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let f = 115.0 * std.f64.exp(-t * 18.0) + 42.0
+        p += TAU * f / SR
+        let thud = std.f64.sin(p) * env_ad(t, 0.002, 0.048) * 0.75
+        let grit = next_noise(mut rng) * env_ad(t, 0.001, 0.022) * 0.35
+        buf.push(soft_clip(thud + grit))
+    }
+    buf
+}
+
+fn synth_ui_click() -> Vec<f64> {
+    let n = (SR * 0.09).to_u64()
+    let buf = Vec.with_capacity<f64>(n)
+    let rng: u32 = 0x8899_AABBu32
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let flap = std.f64.sin(TAU * 980.0 * t) * env_ad(t, 0.001, 0.014) * 0.55
+            + std.f64.sin(TAU * 1940.0 * t) * env_ad(t, 0.001, 0.008) * 0.35
+            + next_noise(mut rng) * env_ad(t, 0.001, 0.006) * 0.30
+        buf.push(soft_clip(flap))
+    }
+    buf
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let out_dir = "web/audio"
+        write_wav("${out_dir}/rocket_fire.wav", synth_rocket_fire().view_of())?
+        write_wav("${out_dir}/rocket_overdrive.wav", synth_rocket_overdrive().view_of())?
+        write_wav("${out_dir}/explosion.wav", synth_explosion().view_of())?
+        write_wav("${out_dir}/midair_gib.wav", synth_midair_gib().view_of())?
+        write_wav("${out_dir}/tier_bronze.wav", synth_tier_bronze().view_of())?
+        write_wav("${out_dir}/tier_silver.wav", synth_tier_silver().view_of())?
+        write_wav("${out_dir}/tier_gold.wav", synth_tier_gold().view_of())?
+        write_wav("${out_dir}/tier_platinum.wav", synth_tier_platinum().view_of())?
+        write_wav("${out_dir}/stomp.wav", synth_stomp().view_of())?
+        write_wav("${out_dir}/vial_pickup.wav", synth_vial_pickup().view_of())?
+        write_wav("${out_dir}/overdrive_on.wav", synth_overdrive_on().view_of())?
+        write_wav("${out_dir}/jumppad.wav", synth_jumppad().view_of())?
+        write_wav("${out_dir}/jump.wav", synth_jump().view_of())?
+        write_wav("${out_dir}/land.wav", synth_land().view_of())?
+        write_wav("${out_dir}/ui_click.wav", synth_ui_click().view_of())?
+        std.sys.Stdio.write_out("Generated 15 WAV cues in web/audio/\n")?
+        0
+    }
+}
