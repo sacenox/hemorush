@@ -141,6 +141,17 @@ pub fn load_sfx_clips(
 }
 
 pub fn resolve_soundtrack_cache_path() -> Option<str> needs { std.sys.Env } {
+    let is_win = match std.os.target() {
+        .Windows => true
+        _ => false
+    }
+    if is_win {
+        let base = gota.native_host.resolve_state_base_dir(true)
+        if base.len() > 0u64 {
+            return .Some(std.path.join(std.path.join(base, "hemorush"), "soundtrack.wav"))
+        }
+        return .None
+    }
     match std.sys.Env.var("XDG_CACHE_HOME") {
         .Some(v) => {
             let trimmed = v.trim()
@@ -212,13 +223,8 @@ pub fn write_soundtrack_cache(wav: Vec<u8>) needs { std.sys.Env, std.sys.Fs, std
 }
 
 pub fn path_parent_dir(path: str) -> str {
-    let parts = path.split("/")
-    if parts.len() <= 1u64 {
-        return ""
+    match (try std.path.parent(path)) {
+        .Ok(p) => p
+        .Err(_) => ""
     }
-    let dirs: Vec<str> = []
-    for i in 0u64..(parts.len() - 1u64) {
-        dirs.push(parts[i].clone())
-    }
-    std.text.join(dirs, "/")
 }

@@ -75,6 +75,9 @@ pub struct X11State {
     pub root: u64
     pub window: u64
     priv wm_delete_atom: u64
+    priv motif_hints_atom: u64
+    priv net_wm_state_atom: u64
+    priv net_wm_fullscreen_atom: u64
     priv clipboard_atom: u64
     priv utf8_atom: u64
     priv targets_atom: u64
@@ -89,6 +92,7 @@ pub struct X11State {
     pub width: u32
     pub height: u32
     pub vsync: bool
+    pub display_mode: DisplayMode
     pub mouse_mode: MouseMode
     pub cursor_shape: CursorShape
     pub closed: bool
@@ -243,6 +247,9 @@ pub fn X11State.open(desc: WindowDesc) -> X11State needs { std.Unsafe, Dl, Windo
     }
 
     let wm_delete = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"WM_DELETE_WINDOW", 0)
+    let motif_hints_atom = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"_MOTIF_WM_HINTS", 0)
+    let net_wm_state_atom = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"_NET_WM_STATE", 0)
+    let net_wm_fullscreen_atom = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"_NET_WM_STATE_FULLSCREEN", 0)
     let clipboard_atom = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"CLIPBOARD", 0)
     let utf8_atom = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"UTF8_STRING", 0)
     let targets_atom = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"TARGETS", 0)
@@ -251,7 +258,14 @@ pub fn X11State.open(desc: WindowDesc) -> X11State needs { std.Unsafe, Dl, Windo
     let _ = WindowSys.x_set_wm_protocols(procs.set_wm_protocols, dpy, win, protos, 1)
     x11_set_title_raw(procs, dpy, win, desc.title)
     let _ = WindowSys.x_select_input(procs.select_input, dpy, win, X_EVENT_MASK)
+    if desc.display_mode is .Borderless {
+        x11_apply_motif_decorations(procs, dpy, win, motif_hints_atom, false)
+    }
     let _ = WindowSys.x_map_window(procs.map_window, dpy, win)
+    if desc.display_mode is .Fullscreen {
+        x11_apply_motif_decorations(procs, dpy, win, motif_hints_atom, false)
+        x11_send_fullscreen_msg(procs, dpy, root, win, net_wm_state_atom, net_wm_fullscreen_atom, true)
+    }
     let _ = WindowSys.x_flush(procs.flush, dpy)
 
     let blank_bits: [u8; 1] = [0u8]
@@ -322,6 +336,9 @@ pub fn X11State.open(desc: WindowDesc) -> X11State needs { std.Unsafe, Dl, Windo
         root
         window: win
         wm_delete_atom: wm_delete
+        motif_hints_atom
+        net_wm_state_atom
+        net_wm_fullscreen_atom
         clipboard_atom
         utf8_atom
         targets_atom
@@ -336,11 +353,81 @@ pub fn X11State.open(desc: WindowDesc) -> X11State needs { std.Unsafe, Dl, Windo
         width: w
         height: h
         vsync: desc.vsync
+        display_mode: desc.display_mode
         mouse_mode: .Visible
         cursor_shape: .Default
         closed: false
         skip_warp_once: false
     }
+}
+
+priv fn x11_apply_motif_decorations(procs: X11Procs, dpy: u64, win: u64, motif_atom: u64, decorated: bool) needs { std.Unsafe, WindowSys } {
+    if procs.change_property == 0u64 || motif_atom == 0u64 {
+        return
+    }
+    let mem = WindowSys.calloc(5u64, 8u64)
+    if mem == 0u64 {
+        return
+    }
+    x11_write_u64(mem, 0u64, 2u64)
+    x11_write_u64(mem, 8u64, 0u64)
+    x11_write_u64(mem, 16u64, if decorated { 1u64 } else { 0u64 })
+    x11_write_u64(mem, 24u64, 0u64)
+    x11_write_u64(mem, 32u64, 0u64)
+    let _ = WindowSys.x_change_property(procs.change_property, dpy, win, motif_atom, motif_atom, 32, PROP_MODE_REPLACE, mem, 5)
+    WindowSys.free(mem)
+}
+
+priv fn x11_send_fullscreen_msg(procs: X11Procs, dpy: u64, root: u64, win: u64, state_atom: u64, fs_atom: u64, enable: bool) needs { std.Unsafe, WindowSys } {
+    if procs.send_event == 0u64 || state_atom == 0u64 || fs_atom == 0u64 {
+        return
+    }
+    let ev = WindowSys.calloc(1u64, 192u64)
+    if ev == 0u64 {
+        return
+    }
+    x11_write_i32(ev, 0u64, X_CLIENT_MESSAGE)
+    x11_write_u64(ev, 24u64, dpy)
+    x11_write_u64(ev, 32u64, win)
+    x11_write_u64(ev, 40u64, state_atom)
+    x11_write_i32(ev, 48u64, 32)
+    x11_write_u64(ev, 56u64, if enable { 1u64 } else { 0u64 })
+    x11_write_u64(ev, 64u64, fs_atom)
+    x11_write_u64(ev, 72u64, 0u64)
+    x11_write_u64(ev, 80u64, 1u64)
+    x11_write_u64(ev, 88u64, 0u64)
+    let _ = WindowSys.x_send_event(procs.send_event, dpy, root, 0, 0x00180000i64, ev)
+    WindowSys.free(ev)
+}
+
+pub fn X11State.set_display_mode(mut s: X11State, mode: DisplayMode) needs { std.Unsafe, WindowSys } {
+    if s.display_mode == mode {
+        return
+    }
+    let was_fs = s.display_mode is .Fullscreen
+    s.display_mode = mode
+    if s.display == 0u64 {
+        return
+    }
+    match mode {
+        .Windowed => {
+            if was_fs {
+                x11_send_fullscreen_msg(s.procs, s.display, s.root, s.window, s.net_wm_state_atom, s.net_wm_fullscreen_atom, false)
+            }
+            x11_apply_motif_decorations(s.procs, s.display, s.window, s.motif_hints_atom, true)
+        }
+        .Borderless => {
+            if was_fs {
+                x11_send_fullscreen_msg(s.procs, s.display, s.root, s.window, s.net_wm_state_atom, s.net_wm_fullscreen_atom, false)
+            }
+            x11_apply_motif_decorations(s.procs, s.display, s.window, s.motif_hints_atom, false)
+        }
+        .Fullscreen => {
+            x11_apply_motif_decorations(s.procs, s.display, s.window, s.motif_hints_atom, false)
+            x11_send_fullscreen_msg(s.procs, s.display, s.root, s.window, s.net_wm_state_atom, s.net_wm_fullscreen_atom, true)
+        }
+    }
+    let _ = WindowSys.x_flush(s.procs.flush, s.display)
 }
 
 priv fn x11_warp_center(mut s: X11State) needs { std.Unsafe, WindowSys } {

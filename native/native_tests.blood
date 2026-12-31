@@ -104,7 +104,17 @@ test "key and mouse mapping matches hemorush input codes" {
 
 test "xdg persistence roundtrips settings and records in temp dir" {
     provide { std.sys.Host } {
-        let tmp = "/tmp/hemorush-native-persist-test-${std.perf.now_ns()}"
+        let base_tmp = match std.os.target() {
+            .Windows => match std.sys.Env.var("TEMP") {
+                .Some(v) => v
+                .None => "."
+            }
+            _ => match std.sys.Env.var("TMPDIR") {
+                .Some(v) => v
+                .None => "/tmp"
+            }
+        }
+        let tmp = std.path.join(base_tmp, "hemorush-native-persist-test-${std.perf.now_ns()}")
         let s1 = new_hemorush_state()
         s1.load_settings_validated(1.45f32, 112.0f32, 0.70f32, 0.85f32, 1u32)
         s1.settings.dirty = true
@@ -292,4 +302,30 @@ test "cli parser handles multiplayer host join port name and mp shots" {
     assert(parse_shot_name("mp-hud") == .Some(10u32))
     assert(map_window_key_to_hemorush(gota.window.KEY_TAB) == hemorush.KEY_CODE_TAB)
     assert(map_window_key_to_hemorush(gota.window.KEY_BACKSPACE) == hemorush.KEY_CODE_BACKSPACE)
+}
+
+test "cli parser handles windows backends display modes and parent dir" {
+    let args = [
+        "--display", "win32",
+        "--borderless",
+        "--audio", "wasapi",
+    ]
+    let cfg = try { parse_cli(args)? } catch {
+        _ => {
+            assert(false)
+            return
+        }
+    }
+    assert(cfg.display is .Win32)
+    assert(cfg.display_mode == .Borderless)
+    assert(cfg.audio is .Wasapi)
+
+    let fs_cfg = try { parse_cli(["--display-mode", "fullscreen"])? } catch {
+        _ => {
+            assert(false)
+            return
+        }
+    }
+    assert(fs_cfg.display_mode == .Fullscreen)
+    assert(path_parent_dir("build/win11-frame.png") == "build")
 }

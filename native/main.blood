@@ -7,6 +7,7 @@ pub struct AppError {
 
 pub struct CliConfig {
     pub display: gota.window.DisplayBackend
+    pub display_mode: gota.window.DisplayMode
     pub audio: gota.audio_out.AudioBackend
     pub shot: u32
     pub arena: i32
@@ -56,6 +57,7 @@ pub fn parse_shot_name(raw: str) -> Option<u32> {
 
 pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.Overflow, gota.window.WindowError, gota.audio_out.AudioError } {
     let display = gota.window.DisplayBackend.Auto
+    let display_mode = gota.window.DisplayMode.Windowed
     let audio = gota.audio_out.AudioBackend.Auto
     let shot: u32 = 0u32
     let arena: i32 = -1
@@ -80,6 +82,18 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
             i += 1u64
         } else if a == "--display" && i + 1u64 < args.len {
             display = gota.window.DisplayBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--windowed" {
+            display_mode = .Windowed
+            i += 1u64
+        } else if a == "--borderless" {
+            display_mode = .Borderless
+            i += 1u64
+        } else if a == "--fullscreen" {
+            display_mode = .Fullscreen
+            i += 1u64
+        } else if a == "--display-mode" && i + 1u64 < args.len {
+            display_mode = gota.window.DisplayMode.parse(args[i + 1u64])?
             i += 2u64
         } else if a == "--audio" && i + 1u64 < args.len {
             audio = gota.audio_out.AudioBackend.parse(args[i + 1u64])?
@@ -152,6 +166,7 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
 
     CliConfig {
         display
+        display_mode
         audio
         shot
         arena
@@ -195,6 +210,7 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
         resizable: true
         vsync: cfg.vsync
         backend: cfg.display
+        display_mode: cfg.display_mode
     })?
     defer win.close()
 
@@ -466,13 +482,8 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
                 }
                 if is_final && cfg.dump_png.len() > 0u64 {
                     ctx.gl.finish()
-                    ctx.gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, offscreen_fbo)
-                    let pixels = ctx.gl.read_pixels_rgba(0, 0, r3d.width, r3d.height)
-                    let png = gota.native_host.encode_rgba_png_flipped(r3d.width, r3d.height, pixels.view_of())
-                    let dir = path_parent_dir(cfg.dump_png)
                     let wr: Result<(), std.sys.IoError> = try {
-                        if dir.len() > 0u64 { std.sys.Fs.make_dir_all(dir)? }
-                        std.sys.Fs.write(cfg.dump_png, png)?
+                        gota.native_host.dump_framebuffer_png(ctx.gl, offscreen_fbo, r3d.width, r3d.height, cfg.dump_png)?
                     }
                     match move wr {
                         .Err(e) => {
@@ -587,7 +598,7 @@ pub fn main() -> u8 {
 
         if cfg.show_help {
             return try {
-                std.sys.Stdio.write_out("Usage: hemorush-native [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--shot <name>] [--arena 0|1|2] [--mode duel|ffa|mp] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync] [--host] [--join CODE] [--port N] [--name CALLSIGN]\n")?
+                std.sys.Stdio.write_out("Usage: hemorush-native [--display auto|wayland|x11|win32|headless] [--windowed|--borderless|--fullscreen|--display-mode windowed|borderless|fullscreen] [--audio auto|pulse|alsa|wasapi|null] [--shot <name>] [--arena 0|1|2] [--mode duel|ffa|mp] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync] [--host] [--join CODE] [--port N] [--name CALLSIGN]\n")?
                 0u8
             } catch {
                 std.sys.IoError { .. } => 1u8
