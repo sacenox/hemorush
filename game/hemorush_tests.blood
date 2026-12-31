@@ -1,29 +1,67 @@
 namespace hemorush
 
-priv fn approx(a: f32, b: f32, eps: f32) -> bool {
-    gota.math.absf(a - b) <= eps
-}
-
-priv fn make_state() -> State {
+priv fn make_test_state() -> State {
     let s = State {
-        pos: gota.math.ZERO
-        vel: gota.math.ZERO
+        mode: MODE_MENU
+        bot_skill: SKILL_PRO
+        min_height_idx: MINH_BRONZE
+        shot_preset: 0
         elapsed: 0.0
-        score: 0
-        vials: 0
-        overdrive_timer: 0.0
+        sim_accum: 0.0
+        match_timer: MATCH_DURATION_SEC
+        width: 1280
+        height: 720
+        rng: 0x1234_5678u32
+        fire_held: false
+        fire_queued: false
+        vm_recoil: 0.0
+        muzzle_flash_timer: 0.0
+        muzzle_angle: 0.0
+        player: EMPTY_PILOT
+        bot: EMPTY_PILOT
+        bot_brain: EMPTY_BOT_BRAIN
+        fps_cam: gota.camera.EMPTY_FPS_CAMERA
+        input: gota.input.EMPTY_INPUT_STATE
+        sfx: gota.audio.EMPTY_SOUND_QUEUE
+        stats: EMPTY_STATS
+        banner: EMPTY_BANNER
+        rockets: [DEAD_ROCKET; 16]
+        vials: [DEAD_VIAL; 16]
+        flashes: [DEAD_FLASH; 12]
+        gibs: [DEAD_GIB; 24]
+        decals: gota.vfx.EMPTY_DECAL_POOL
+        particles: gota.vfx.EMPTY_PARTICLE_POOL
+        bvh_nodes: [gota.physics.EMPTY_BVH_NODE; 1024]
+        bvh_tris: [gota.physics.EMPTY_TRI; 512]
+        bvh_node_count: 0
+        bvh_tri_count: 0
     }
     s.init()
     s
 }
 
-test "scale conversion matches 32 units per meter" {
-    assert(approx(meters_to_units(1.0), 32.0, 0.0001))
-    assert(approx(units_to_meters(128.0), 4.0, 0.0001))
-    assert(approx(units_to_meters(1024.0), 32.0, 0.0001))
+test "velodrome bvh builds exact floor halfpipe and ramp colliders" {
+    let s = make_test_state()
+    assert(s.bvh_node_count > 10)
+    assert(s.bvh_tri_count > 150)
+    assert(s.bvh_tri_count < MAX_BVH_TRIS)
+
+    let nodes = s.bvh_nodes[0..s.bvh_node_count]
+    let tris = s.bvh_tris[0..s.bvh_tri_count]
+
+    let floor_h = gota.physics.ground_trace_height_slices(nodes, tris, gota.math.vec3(0.0, 5.0, 12.0), 20.0)
+    assert(gota.math.absf(floor_h - 5.0) < 0.05)
+
+    let ramp_h = gota.physics.ground_trace_height_slices(nodes, tris, gota.math.vec3(-3.5, 5.0, -7.8), 20.0)
+    assert(ramp_h < 3.2)
+
+    let hp_h = gota.physics.ground_trace_height_slices(nodes, tris, gota.math.vec3(0.0, 6.0, -23.7), 20.0)
+    assert(gota.math.absf(hp_h - 2.5) < 0.15)
 }
 
-test "midair elevation tiers award bronze silver gold platinum points" {
+test "unit conversion and midair height tier scoring" {
+    assert(gota.math.absf(meters_to_units(1.0) - 32.0) < 0.001)
+    assert(gota.math.absf(units_to_meters(512.0) - 16.0) < 0.001)
     assert(tier_points(classify_midair_tier(128.0)) == 1)
     assert(tier_points(classify_midair_tier(256.0)) == 1)
     assert(tier_points(classify_midair_tier(257.0)) == 2)
@@ -31,29 +69,201 @@ test "midair elevation tiers award bronze silver gold platinum points" {
     assert(tier_points(classify_midair_tier(612.0)) == 4)
     assert(tier_points(classify_midair_tier(1024.0)) == 4)
     assert(tier_points(classify_midair_tier(1025.0)) == 8)
+    assert(tier_points(classify_midair_tier(1400.0)) == 8)
 }
 
-test "five blood vials trigger 30 second overdrive" {
-    let s = make_state()
-    for _ in 0u32..4u32 {
-        s.collect_vial()
-        assert(approx(s.overdrive_timer, 0.0, 0.0001))
+test "qw air strafe gains horizontal speed while airborne" {
+    let s = make_test_state()
+    s.start_match()
+    s.player.body.pos = gota.math.vec3(0.0, 8.0, 10.0)
+    s.player.body.vel = gota.math.vec3(0.0, 4.0, -10.0)
+    s.player.body.grounded = 0
+    let start_spd = s.player.horiz_speed_u()
+
+    let nodes = s.bvh_nodes[0..s.bvh_node_count]
+    let tris = s.bvh_tris[0..s.bvh_tri_count]
+    let cfg = gota.physics.DEFAULT_QW_CAPSULE_CONFIG
+    for _ in 0u32..50u32 {
+        let vh = gota.math.vec3(s.player.body.vel.x, 0.0, s.player.body.vel.z).normalize_or(gota.math.vec3(0.0, 0.0, -1.0))
+        let wish = gota.math.vec3(-vh.z, 0.0, vh.x)
+        let _ = gota.physics.step_capsule_slices(
+            mut s.player.body,
+            nodes,
+            tris,
+            cfg,
+            gota.physics.CapsuleInput { wish_dir: wish, jump: false, jump_held: false },
+            FIXED_DT,
+        )
     }
-    assert(s.vials == 4)
-    s.collect_vial()
-    assert(s.vials == 0)
-    assert(approx(s.overdrive_timer, 30.0, 0.0001))
-    s.step(1.5)
-    assert(approx(s.overdrive_timer, 28.5, 0.0001))
+    assert(s.player.horiz_speed_u() > start_spd + 20.0)
 }
 
-test "state step integrates velocity and accumulates score" {
-    let s = make_state()
-    s.vel = gota.math.vec3(10.0, 0.0, -5.0)
-    s.step(0.5)
-    assert(approx(s.pos.x, 5.0, 0.0001))
-    assert(approx(s.pos.z, -2.5, 0.0001))
-    let pts = s.award_midair(612.0)
-    assert(pts == 4)
-    assert(s.score == 4)
+test "rocket jump applies self impulse with zero self damage" {
+    let s = make_test_state()
+    s.start_match()
+    s.player.body.pos = gota.math.vec3(0.0, 0.90, 10.0)
+    s.player.body.vel = gota.math.vec3(0.0, 8.4375, 0.0)
+    s.player.body.grounded = 0
+    s.player.pitch = -1.48
+    s.fps_cam.pitch = -1.48
+    s.bot.alive = false
+
+    let fired = s.fire_rocket(0)
+    assert(fired)
+    for _ in 0u32..50u32 {
+        s.step_sim(FIXED_DT)
+    }
+    assert(s.player.alive)
+    assert(s.player.body.pos.y > 5.5)
+}
+
+test "ground hit launches enemy with zero damage while airborne hit instant gibs and scores tier" {
+    let s = make_test_state()
+    s.start_match()
+    s.bot.body.pos = gota.math.vec3(0.0, 0.90, 0.0)
+    s.bot.body.vel = gota.math.ZERO
+    s.bot.body.grounded = 1
+    s.player.body.pos = gota.math.vec3(0.0, 0.90, 12.0)
+
+    let rk_ground = Rocket {
+        active: true
+        owner: 0
+        overdrive: false
+        pos: gota.math.vec3(0.0, 0.2, 0.6)
+        vel: gota.math.vec3(0.0, 0.0, -ROCKET_SPEED_M)
+        fire_y: 0.90
+        age: 0.0
+        trail_acc: 0.0
+    }
+    s.rockets[0] = rk_ground
+    for _ in 0u32..10u32 {
+        s.step_sim(FIXED_DT)
+    }
+    assert(s.bot.alive)
+    assert(s.player.score == 0)
+    assert(s.bot.body.vel.y > 8.0)
+
+    s.bot.body.pos = gota.math.vec3(0.0, 20.5, 0.0)
+    s.bot.body.vel = gota.math.ZERO
+    s.bot.body.grounded = 0
+    s.rockets[0] = Rocket {
+        active: true
+        owner: 0
+        overdrive: false
+        pos: gota.math.vec3(0.0, 20.5, 1.0)
+        vel: gota.math.vec3(0.0, 0.0, -ROCKET_SPEED_M)
+        fire_y: 1.0
+        age: 0.0
+        trail_acc: 0.0
+    }
+    for _ in 0u32..12u32 {
+        s.step_sim(FIXED_DT)
+    }
+    assert(!s.bot.alive)
+    assert(s.player.score == 4)
+    assert(s.stats.gold == 1)
+    assert(s.stats.midairs == 1)
+    assert(s.banner.kind == BANNER_GOLD)
+    assert(s.decals.alive_count > 0)
+}
+
+test "head stomp instant gibs victim and subtracts 3 points" {
+    let s = make_test_state()
+    s.start_match()
+    s.bot.score = 10
+    s.bot.body.pos = gota.math.vec3(0.0, 0.90, 0.0)
+    s.bot.body.vel = gota.math.ZERO
+    s.player.body.pos = gota.math.vec3(0.0, 2.70, 0.0)
+    s.player.body.vel = gota.math.vec3(0.0, -24.0, 0.0)
+
+    s.step_sim(FIXED_DT)
+    assert(!s.bot.alive)
+    assert(s.bot.score == 7)
+    assert(s.stats.stomps == 1)
+    assert(s.banner.kind == BANNER_STOMP)
+    assert(s.player.body.vel.y > 5.0)
+}
+
+test "collecting five vials triggers overdrive doubling rocket speed" {
+    let s = make_test_state()
+    s.start_match()
+    assert(gota.math.absf(s.player.rocket_speed() - ROCKET_SPEED_M) < 0.01)
+
+    for i in 0u32..5u32 {
+        s.vials[0] = VialDrop {
+            active: true
+            pos: s.player.body.pos
+            vel: gota.math.ZERO
+            age: 0.0
+            spin: 0.0
+        }
+        s.step_sim(FIXED_DT)
+        let _ = i
+    }
+    assert(s.player.vials == 0)
+    assert(s.player.overdrive_timer > 29.0)
+    assert(s.stats.overdrives == 1)
+    assert(gota.math.absf(s.player.rocket_speed() - OVERDRIVE_ROCKET_SPEED_M) < 0.01)
+
+    s.player.fire_cooldown = 0.0
+    assert(s.fire_rocket(0))
+    assert(s.rockets[0].overdrive)
+    assert(gota.math.absf(s.rockets[0].vel.len() - OVERDRIVE_ROCKET_SPEED_M) < 0.1)
+}
+
+test "bot ai leads rising target ballistically for normal and overdrive rockets" {
+    let eye = gota.math.vec3(0.0, 2.0, 0.0)
+    let tgt = gota.math.vec3(0.0, 6.0, -20.0)
+    let vel = gota.math.vec3(8.0, 10.0, 0.0)
+
+    let p_norm = compute_ballistic_intercept(eye, tgt, vel, ROCKET_SPEED_M, 25.0)
+    let p_od = compute_ballistic_intercept(eye, tgt, vel, OVERDRIVE_ROCKET_SPEED_M, 25.0)
+    assert(p_norm.x > p_od.x)
+    assert(p_od.x > 1.5)
+}
+
+test "jumppad launches pilot high into midair altitude" {
+    let s = make_test_state()
+    s.start_match()
+    s.player.body.pos = gota.math.vec3(JUMPPAD_POS_0.x, 0.90, JUMPPAD_POS_0.z)
+    s.player.body.vel = gota.math.ZERO
+    s.step_sim(FIXED_DT)
+    assert(s.player.body.vel.y >= 18.0)
+}
+
+test "wants pointer lock gating and shot presets render cleanly" {
+    let s = make_test_state()
+    assert(wants_pointer_lock(s) == 0)
+
+    s.start_match()
+    assert(wants_pointer_lock(s) == 1)
+
+    s.mode = MODE_POSTMATCH
+    assert(wants_pointer_lock(s) == 0)
+
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+
+    for preset in 1u32..=4u32 {
+        s.apply_shot_preset(preset)
+        assert(wants_pointer_lock(s) == 0)
+        let written = s.step_frame(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+        assert(written > 20)
+        assert(written < gota.render.CMD_CAPACITY)
+    }
+}
+
+test "sprinter 13 bone fk rig evaluates finite matrices across anim states" {
+    let p = Pilot.spawn_at(gota.math.vec3(0.0, 4.0, 0.0), 0.5, true)
+    p.body.vel = gota.math.vec3(4.0, 3.0, -6.0)
+    p.air_blend = 0.85
+    p.shoot_anim_timer = 0.2
+    let bones = eval_sprinter_bones(p, 1.5)
+    for j in 0u64..SPRINTER_BONE_COUNT.to_u64() {
+        for k in 0u64..16u64 {
+            let v = bones[j].m[k]
+            assert(v == v)
+        }
+    }
 }

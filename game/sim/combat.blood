@@ -1,0 +1,483 @@
+namespace hemorush
+
+@repr(C)
+@derive(Copy)
+pub struct Pilot {
+    pub body: gota.physics.CapsuleBody
+    pub yaw: f32
+    pub pitch: f32
+    pub alive: bool
+    pub respawn_timer: f32
+    pub fire_cooldown: f32
+    pub vials: u32
+    pub overdrive_timer: f32
+    pub score: i32
+    pub jumppad_cd: f32
+    pub shoot_anim_timer: f32
+    pub run_phase: f32
+    pub air_blend: f32
+    pub is_bot: bool
+}
+
+pub const EMPTY_PILOT: Pilot = Pilot {
+    body: gota.physics.EMPTY_CAPSULE_BODY
+    yaw: 0.0
+    pitch: 0.0
+    alive: true
+    respawn_timer: 0.0
+    fire_cooldown: 0.0
+    vials: 0
+    overdrive_timer: 0.0
+    score: 0
+    jumppad_cd: 0.0
+    shoot_anim_timer: 0.0
+    run_phase: 0.0
+    air_blend: 0.0
+    is_bot: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Rocket {
+    pub active: bool
+    pub owner: u32
+    pub overdrive: bool
+    pub pos: gota.math.Vec3
+    pub vel: gota.math.Vec3
+    pub fire_y: f32
+    pub age: f32
+    pub trail_acc: f32
+}
+
+pub const DEAD_ROCKET: Rocket = Rocket {
+    active: false
+    owner: 0
+    overdrive: false
+    pos: gota.math.ZERO
+    vel: gota.math.ZERO
+    fire_y: 0.0
+    age: 0.0
+    trail_acc: 0.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct VialDrop {
+    pub active: bool
+    pub pos: gota.math.Vec3
+    pub vel: gota.math.Vec3
+    pub age: f32
+    pub spin: f32
+}
+
+pub const DEAD_VIAL: VialDrop = VialDrop {
+    active: false
+    pos: gota.math.ZERO
+    vel: gota.math.ZERO
+    age: 0.0
+    spin: 0.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct ExplosionFlash {
+    pub active: bool
+    pub pos: gota.math.Vec3
+    pub age: f32
+    pub duration: f32
+    pub overdrive: bool
+    pub is_gib: bool
+}
+
+pub const DEAD_FLASH: ExplosionFlash = ExplosionFlash {
+    active: false
+    pos: gota.math.ZERO
+    age: 0.0
+    duration: 0.0
+    overdrive: false
+    is_gib: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct GibChunk {
+    pub active: bool
+    pub pos: gota.math.Vec3
+    pub vel: gota.math.Vec3
+    pub yaw: f32
+    pub pitch: f32
+    pub spin: f32
+    pub scale: f32
+    pub age: f32
+    pub lifetime: f32
+    pub is_crimson: bool
+}
+
+pub const DEAD_GIB: GibChunk = GibChunk {
+    active: false
+    pos: gota.math.ZERO
+    vel: gota.math.ZERO
+    yaw: 0.0
+    pitch: 0.0
+    spin: 0.0
+    scale: 0.14
+    age: 0.0
+    lifetime: 0.0
+    is_crimson: false
+}
+
+@repr(C)
+@derive(Copy)
+pub struct CalloutBanner {
+    pub kind: u32
+    pub points: i32
+    pub height_u: i32
+    pub timer: f32
+    pub max_timer: f32
+}
+
+pub const EMPTY_BANNER: CalloutBanner = CalloutBanner {
+    kind: BANNER_NONE
+    points: 0
+    height_u: 0
+    timer: 0.0
+    max_timer: 1.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct MatchStats {
+    pub rockets_fired: u32
+    pub midairs: u32
+    pub bronze: u32
+    pub silver: u32
+    pub gold: u32
+    pub platinum: u32
+    pub stomps: u32
+    pub overdrives: u32
+    pub max_height_u: i32
+    pub total_height_u: i32
+    pub streak: u32
+    pub max_streak: u32
+}
+
+pub const EMPTY_STATS: MatchStats = MatchStats {
+    rockets_fired: 0
+    midairs: 0
+    bronze: 0
+    silver: 0
+    gold: 0
+    platinum: 0
+    stomps: 0
+    overdrives: 0
+    max_height_u: 0
+    total_height_u: 0
+    streak: 0
+    max_streak: 0
+}
+
+pub fn Pilot.spawn_at(pos: gota.math.Vec3, yaw: f32, is_bot: bool) -> Pilot {
+    let p = EMPTY_PILOT
+    p.body = gota.physics.CapsuleBody.new(pos)
+    p.yaw = yaw
+    p.pitch = 0.0
+    p.alive = true
+    p.is_bot = is_bot
+    p
+}
+
+pub fn Pilot.respawn(mut p: Pilot, pos: gota.math.Vec3, yaw: f32) {
+    p.body = gota.physics.CapsuleBody.new(pos)
+    p.yaw = yaw
+    p.pitch = 0.0
+    p.alive = true
+    p.respawn_timer = 0.0
+    p.fire_cooldown = 0.15
+    p.jumppad_cd = 0.0
+    p.shoot_anim_timer = 0.0
+}
+
+pub fn Pilot.eye(p: Pilot) -> gota.math.Vec3 {
+    p.body.eye_pos(gota.physics.DEFAULT_QW_CAPSULE_CONFIG, EYE_HEIGHT_M)
+}
+
+pub fn Pilot.feet(p: Pilot) -> gota.math.Vec3 {
+    p.body.feet_pos(gota.physics.DEFAULT_QW_CAPSULE_CONFIG)
+}
+
+pub fn Pilot.aim_dir(p: Pilot) -> gota.math.Vec3 {
+    let cp = gota.math.cosf(p.pitch)
+    let sp = gota.math.sinf(p.pitch)
+    let sy = gota.math.sinf(p.yaw)
+    let cy = gota.math.cosf(p.yaw)
+    gota.math.vec3(sy * cp, sp, -cy * cp).normalize_or(gota.math.vec3(0.0, 0.0, -1.0))
+}
+
+pub fn Pilot.right_vec(p: Pilot) -> gota.math.Vec3 {
+    gota.math.vec3(gota.math.cosf(p.yaw), 0.0, gota.math.sinf(p.yaw))
+}
+
+pub fn Pilot.rocket_speed(p: Pilot) -> f32 {
+    if p.overdrive_timer > 0.0 { OVERDRIVE_ROCKET_SPEED_M } else { ROCKET_SPEED_M }
+}
+
+pub fn Pilot.horiz_speed_u(p: Pilot) -> f32 {
+    let spd_m = gota.math.sqrtf(p.body.vel.x * p.body.vel.x + p.body.vel.z * p.body.vel.z)
+    meters_to_units(spd_m)
+}
+
+pub fn MatchStats.avg_height_u(st: MatchStats) -> i32 {
+    if st.midairs == 0 { 0 } else { st.total_height_u / st.midairs.to_i32() }
+}
+
+pub fn MatchStats.rl_efficiency_pct(st: MatchStats) -> i32 {
+    if st.rockets_fired == 0 { 0 } else { (st.midairs * 100 / st.rockets_fired).to_i32() }
+}
+
+pub fn pick_far_spawn(other_pos: gota.math.Vec3, fallback_idx: u32) -> (gota.math.Vec3, f32) {
+    let best_idx = fallback_idx % 4
+    let best_d2: f32 = -1.0
+    for i in 0u32..4u32 {
+        let (sp, _) = spawn_point(i)
+        let d2 = sp.dist_sq(other_pos)
+        if d2 > best_d2 {
+            best_d2 = d2
+            best_idx = i
+        }
+    }
+    spawn_point(best_idx)
+}
+
+pub fn spawn_blood_decals(
+    mut decals: gota.vfx.DecalPool,
+    nodes: [gota.physics.BvhNode],
+    tris: [gota.physics.Tri],
+    origin: gota.math.Vec3,
+    mut rng: u32,
+    count: u32,
+) {
+    let dirs = [
+        gota.math.vec3(0.0, -1.0, 0.0),
+        gota.math.vec3(0.65, -0.55, 0.52),
+        gota.math.vec3(-0.65, -0.55, 0.52),
+        gota.math.vec3(0.55, -0.55, -0.62),
+        gota.math.vec3(-0.55, -0.55, -0.62),
+        gota.math.vec3(0.92, -0.35, 0.0),
+        gota.math.vec3(-0.92, -0.35, 0.0),
+        gota.math.vec3(0.0, -0.35, 0.92),
+        gota.math.vec3(0.0, -0.35, -0.92),
+    ]
+    let emitted: u32 = 0
+    for i in 0u64..9u64 {
+        if emitted >= count { break }
+        let jitter = gota.math.vec3(
+            next_rng_signed(mut rng) * 0.25,
+            next_rng_signed(mut rng) * 0.12,
+            next_rng_signed(mut rng) * 0.25,
+        )
+        let dir = dirs[i].add(jitter).normalize_or(gota.math.vec3(0.0, -1.0, 0.0))
+        if gota.physics.bvh_raycast_slices(nodes, tris, origin, dir, 28.0) is .Some(hit) {
+            if hit.surface_id == 5 { continue }
+            let uv = blood_splat_uv(next_rng(mut rng))
+            let sz = 0.85 + next_rng_f32(mut rng) * 0.95
+            let tang = gota.math.vec3(next_rng_signed(mut rng), 0.1, next_rng_signed(mut rng))
+            decals.spawn_uv(
+                hit.pos,
+                hit.normal,
+                tang,
+                sz,
+                sz,
+                160.0,
+                0.96, 0.92, 0.92, 0.94,
+                uv.u0, uv.v0, uv.u1, uv.v1,
+            )
+            emitted += 1
+        }
+    }
+}
+
+pub fn spawn_gib_burst(
+    mut particles: gota.vfx.ParticlePool,
+    mut gibs: [GibChunk; 24],
+    mut rng: u32,
+    origin: gota.math.Vec3,
+    overdrive: bool,
+) {
+    let sw = UV_SHOCKWAVE_RING
+    particles.spawn(gota.vfx.Particle {
+        pos: origin
+        vel: gota.math.ZERO
+        gravity: gota.math.ZERO
+        tumble_axis: gota.math.vec3(0.0, 0.0, 1.0)
+        drag: 0.0
+        spin: 2.2
+        angle: next_rng_signed(mut rng) * gota.math.PI
+        start_size: 0.75
+        end_size: 5.4
+        r: if overdrive { 0.45 } else { 1.0 }
+        g: if overdrive { 0.92 } else { 0.95 }
+        b: if overdrive { 1.0 } else { 0.95 }
+        a: 0.96
+        u0: sw.u0
+        v0: sw.v0
+        u1: sw.u1
+        v1: sw.v1
+        age: 0.0
+        lifetime: 0.34
+        billboard: true
+        alive: true
+    })
+
+    let drop_uv = UV_BLOOD_DROPLET
+    particles.spawn_burst_uv(
+        origin,
+        gota.math.vec3(0.0, 1.0, 0.0),
+        28,
+        5.5,
+        15.5,
+        0.42,
+        0.10,
+        0.72,
+        18.0,
+        0.8,
+        1.0, 0.96, 0.96, 0.98,
+        true,
+        drop_uv.u0, drop_uv.v1, drop_uv.u1, drop_uv.v0,
+    )
+
+    let sp = blood_splat_uv(next_rng(mut rng))
+    particles.spawn_burst_uv(
+        origin,
+        gota.math.vec3(0.0, 1.0, 0.0),
+        10,
+        2.5,
+        7.5,
+        1.15,
+        2.35,
+        0.46,
+        3.5,
+        2.4,
+        1.0, 0.92, 0.92, 0.92,
+        true,
+        sp.u0, sp.v0, sp.u1, sp.v1,
+    )
+
+    let spawned: u32 = 0
+    for i in 0u64..MAX_GIBS {
+        if spawned >= 10 { break }
+        if !gibs[i].active || gibs[i].age > 1.2 {
+            let dir = gota.math.vec3(
+                next_rng_signed(mut rng),
+                0.35 + next_rng_f32(mut rng) * 0.95,
+                next_rng_signed(mut rng),
+            ).normalize_or(gota.math.vec3(0.0, 1.0, 0.0))
+            let spd = 6.5 + next_rng_f32(mut rng) * 10.5
+            gibs[i] = GibChunk {
+                active: true
+                pos: origin
+                vel: dir.scale(spd)
+                yaw: next_rng_signed(mut rng) * gota.math.PI
+                pitch: next_rng_signed(mut rng) * gota.math.PI
+                spin: (3.5 + next_rng_f32(mut rng) * 7.0) * (if spawned % 2 == 0 { 1.0 } else { -1.0 })
+                scale: 0.14 + next_rng_f32(mut rng) * 0.14
+                age: 0.0
+                lifetime: 2.2
+                is_crimson: (spawned % 3 == 0)
+            }
+            spawned += 1
+        }
+    }
+}
+
+pub fn spawn_explosion_vfx(
+    mut particles: gota.vfx.ParticlePool,
+    mut flashes: [ExplosionFlash; 12],
+    mut rng: u32,
+    origin: gota.math.Vec3,
+    overdrive: bool,
+    is_gib: bool,
+) {
+    for i in 0u64..MAX_FLASHES {
+        if !flashes[i].active {
+            flashes[i] = ExplosionFlash {
+                active: true
+                pos: origin
+                age: 0.0
+                duration: if is_gib { 0.44 } else { 0.28 }
+                overdrive
+                is_gib
+            }
+            break
+        }
+    }
+
+    let sw = UV_SHOCKWAVE_RING
+    particles.spawn(gota.vfx.Particle {
+        pos: origin
+        vel: gota.math.ZERO
+        gravity: gota.math.ZERO
+        tumble_axis: gota.math.vec3(0.0, 0.0, 1.0)
+        drag: 0.0
+        spin: 1.5
+        angle: next_rng_signed(mut rng) * gota.math.PI
+        start_size: 0.55
+        end_size: if is_gib { 4.8 } else { 3.4 }
+        r: if overdrive { 0.35 } else { 1.0 }
+        g: if overdrive { 0.90 } else { 0.85 }
+        b: if overdrive { 1.0 } else { 0.82 }
+        a: 0.90
+        u0: sw.u0
+        v0: sw.v0
+        u1: sw.u1
+        v1: sw.v1
+        age: 0.0
+        lifetime: 0.28
+        billboard: true
+        alive: true
+    })
+
+    let mb = UV_MUZZLE_BURST
+    particles.spawn(gota.vfx.Particle {
+        pos: origin
+        vel: gota.math.ZERO
+        gravity: gota.math.ZERO
+        tumble_axis: gota.math.vec3(0.0, 0.0, 1.0)
+        drag: 0.0
+        spin: -2.0
+        angle: next_rng_signed(mut rng) * gota.math.PI
+        start_size: if is_gib { 2.6 } else { 1.8 }
+        end_size: if is_gib { 4.0 } else { 2.6 }
+        r: if overdrive { 0.45 } else { 1.0 }
+        g: if overdrive { 0.92 } else { 0.96 }
+        b: if overdrive { 1.0 } else { 0.90 }
+        a: 0.94
+        u0: mb.u0
+        v0: mb.v0
+        u1: mb.u1
+        v1: mb.v1
+        age: 0.0
+        lifetime: 0.20
+        billboard: true
+        alive: true
+    })
+
+    let sm = UV_SMOKE_TRAIL
+    particles.spawn_burst_uv(
+        origin,
+        gota.math.vec3(0.0, 1.0, 0.0),
+        7,
+        1.8,
+        5.5,
+        0.75,
+        1.95,
+        0.52,
+        -1.5,
+        2.5,
+        if overdrive { 0.72 } else { 0.95 },
+        if overdrive { 0.94 } else { 0.88 },
+        if overdrive { 1.0 } else { 0.85 },
+        0.62,
+        true,
+        sm.u0, sm.v0, sm.u1, sm.v1,
+    )
+}

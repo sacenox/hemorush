@@ -1,0 +1,81 @@
+namespace hemorush
+
+pub const SPRINTER_BONE_COUNT: u32 = 13
+
+pub const SPRINTER_PARENTS: [i32; 16] = [
+    -1, 0, 1, 2, 2, 4, 2, 6, 1, 8, 1, 10, 7,
+    -1, -1, -1,
+]
+
+pub const SPRINTER_REST_HEADS: [gota.math.Vec3; 16] = [
+    gota.math.Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+    gota.math.Vec3 { x: 0.0, y: 0.900, z: 0.0 },
+    gota.math.Vec3 { x: 0.0, y: 1.030, z: 0.0 },
+    gota.math.Vec3 { x: 0.0, y: 1.545, z: 0.0 },
+    gota.math.Vec3 { x: -0.245, y: 1.400, z: 0.0 },
+    gota.math.Vec3 { x: -0.245, y: 1.140, z: -0.115 },
+    gota.math.Vec3 { x: 0.245, y: 1.400, z: 0.0 },
+    gota.math.Vec3 { x: 0.275, y: 1.150, z: -0.045 },
+    gota.math.Vec3 { x: -0.120, y: 0.875, z: 0.0 },
+    gota.math.Vec3 { x: -0.140, y: 0.480, z: -0.055 },
+    gota.math.Vec3 { x: 0.120, y: 0.875, z: 0.0 },
+    gota.math.Vec3 { x: 0.140, y: 0.480, z: -0.055 },
+    gota.math.Vec3 { x: 0.145, y: 0.985, z: -0.255 },
+    gota.math.ZERO,
+    gota.math.ZERO,
+    gota.math.ZERO,
+]
+
+pub fn eval_sprinter_bones(p: Pilot, time_sec: f32) -> [gota.math.Mat4; 16] {
+    let poses = [gota.rig.joint_pose_rest(); 16]
+    let horiz_spd = gota.math.sqrtf(p.body.vel.x * p.body.vel.x + p.body.vel.z * p.body.vel.z)
+    let run_w = gota.math.clampf(horiz_spd / 7.5, 0.0, 1.0) * (1.0 - p.air_blend)
+    let air_w = gota.math.clampf(p.air_blend, 0.0, 1.0)
+    let idle_w = gota.math.clampf(1.0 - run_w - air_w, 0.0, 1.0)
+
+    let breath = gota.math.sinf(time_sec * 3.1)
+    let sr = gota.math.sinf(p.run_phase)
+    let cr = gota.math.cosf(p.run_phase)
+    let air_sway = gota.math.sinf(time_sec * 5.2)
+
+    let pelvis_bob = idle_w * breath * 0.018
+        + run_w * (gota.math.absf(sr) * 0.055 - 0.02)
+        + air_w * 0.06
+    poses[1].ty = pelvis_bob
+    poses[1].rx = run_w * -0.14 + air_w * gota.math.clampf(-p.body.vel.y * 0.018, -0.25, 0.30)
+
+    poses[2].rx = idle_w * (0.03 * breath) + run_w * -0.12 + air_w * -0.10 + p.pitch * 0.35
+    poses[2].ry = run_w * (-0.16 * sr) + idle_w * 0.04
+
+    poses[3].rx = p.pitch * 0.45 + idle_w * (-0.04 * breath)
+    poses[3].ry = run_w * (0.10 * sr)
+
+    let kick = if p.shoot_anim_timer > 0.0 {
+        let t = gota.math.clampf(p.shoot_anim_timer / 0.36, 0.0, 1.0)
+        t * t
+    } else {
+        0.0
+    }
+
+    poses[4].rx = 0.28 + p.pitch * 0.50 + run_w * (0.14 * sr) + air_w * 0.16 + kick * 0.25
+    poses[4].ry = 0.24
+    poses[5].rx = 0.34 + kick * 0.18
+
+    poses[6].rx = 0.22 + p.pitch * 0.55 + run_w * (-0.10 * sr) + air_w * 0.12 + kick * 0.38
+    poses[6].ry = -0.10
+    poses[7].rx = 0.26 + kick * 0.28
+    poses[12].tz = kick * 0.14
+    poses[12].rx = kick * 0.24
+
+    let l_thigh = run_w * (0.85 * sr) + air_w * (0.68 + 0.12 * air_sway) + idle_w * 0.05
+    let r_thigh = run_w * (-0.85 * sr) + air_w * (-0.42 - 0.10 * air_sway) - idle_w * 0.05
+    let l_blade = run_w * (-0.45 - 0.55 * gota.math.maxf(0.0, -cr)) + air_w * -0.82
+    let r_blade = run_w * (-0.45 - 0.55 * gota.math.maxf(0.0, cr)) + air_w * -0.32
+
+    poses[8].rx = l_thigh
+    poses[9].rx = l_blade
+    poses[10].rx = r_thigh
+    poses[11].rx = r_blade
+
+    gota.rig.eval_rig_fk(SPRINTER_PARENTS, SPRINTER_REST_HEADS, poses, SPRINTER_BONE_COUNT)
+}

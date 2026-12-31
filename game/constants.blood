@@ -1,0 +1,216 @@
+namespace hemorush
+
+pub const FIXED_DT: f32 = 1.0 / 120.0
+pub const MAX_SIM_SUBSTEPS: u32 = 8
+
+pub const UNITS_PER_METER: f32 = 32.0
+pub const METERS_PER_UNIT: f32 = 0.03125
+
+pub const EYE_HEIGHT_M: f32 = 1.44
+pub const CAPSULE_TOTAL_H_M: f32 = 1.75
+pub const HARD_FLOOR_CUTOFF_U: f32 = 45.0
+pub const MIN_HEIGHT_BRONZE_U: f32 = 128.0
+pub const MIN_HEIGHT_SILVER_U: f32 = 256.0
+pub const MIN_HEIGHT_GOLD_U: f32 = 512.0
+pub const BRONZE_MAX_U: f32 = 256.0
+pub const SILVER_MAX_U: f32 = 512.0
+pub const GOLD_MAX_U: f32 = 1024.0
+
+pub const ROCKET_COOLDOWN_SEC: f32 = 0.80
+pub const ROCKET_SPEED_U: f32 = 1000.0
+pub const OVERDRIVE_ROCKET_SPEED_U: f32 = 2000.0
+pub const ROCKET_SPEED_M: f32 = 31.25
+pub const OVERDRIVE_ROCKET_SPEED_M: f32 = 62.5
+pub const SPLASH_RADIUS_M: f32 = 5.0
+pub const ROCKET_HIT_RADIUS_M: f32 = 0.22
+pub const ROCKET_MAX_LIFE_SEC: f32 = 4.0
+
+pub const STOMP_MIN_FALL_SPEED_M: f32 = 20.3125
+pub const STOMP_PENALTY_PTS: i32 = 3
+pub const OVERDRIVE_VIALS_REQUIRED: u32 = 5
+pub const OVERDRIVE_DURATION_SEC: f32 = 30.0
+pub const MATCH_DURATION_SEC: f32 = 180.0
+pub const AUTO_RESPAWN_SEC: f32 = 2.0
+pub const JUMPPAD_RADIUS_M: f32 = 1.55
+pub const JUMPPAD_LAUNCH_VY: f32 = 18.8
+
+pub const MAX_ROCKETS: u64 = 16
+pub const MAX_VIALS: u64 = 16
+pub const MAX_FLASHES: u64 = 12
+pub const MAX_GIBS: u64 = 24
+pub const MAX_BVH_NODES: u64 = 1024
+pub const MAX_BVH_TRIS: u64 = 512
+
+pub const ASSET_FLOOR: u32 = 0
+pub const ASSET_FLOOR_STRIPE: u32 = 1
+pub const ASSET_HALFPIPE: u32 = 2
+pub const ASSET_RAMP: u32 = 3
+pub const ASSET_WALL: u32 = 4
+pub const ASSET_PYLON_256: u32 = 5
+pub const ASSET_PYLON_512: u32 = 6
+pub const ASSET_PYLON_1024: u32 = 7
+pub const ASSET_JUMPPAD: u32 = 8
+pub const ASSET_LAUNCHER_VM: u32 = 9
+pub const ASSET_ROCKET: u32 = 10
+pub const ASSET_ROCKET_OVERDRIVE: u32 = 11
+pub const ASSET_VIAL_PACK: u32 = 12
+pub const ASSET_SPRINTER: u32 = 13
+
+pub const TEX_FONT: u32 = 0
+pub const TEX_UI: u32 = 1
+pub const TEX_ARENAS: u32 = 2
+pub const TEX_VFX: u32 = 3
+
+pub const MESH_DECALS: u32 = 1
+pub const MESH_PARTICLES: u32 = 2
+pub const MESH_MUZZLE: u32 = 3
+pub const MESH_GIBS: u32 = 4
+
+pub const SFX_ROCKET_FIRE: u32 = 1
+pub const SFX_ROCKET_OVERDRIVE: u32 = 2
+pub const SFX_EXPLOSION: u32 = 3
+pub const SFX_MIDAIR_GIB: u32 = 4
+pub const SFX_TIER_BRONZE: u32 = 5
+pub const SFX_TIER_SILVER: u32 = 6
+pub const SFX_TIER_GOLD: u32 = 7
+pub const SFX_TIER_PLATINUM: u32 = 8
+pub const SFX_STOMP: u32 = 9
+pub const SFX_VIAL_PICKUP: u32 = 10
+pub const SFX_OVERDRIVE_ON: u32 = 11
+pub const SFX_JUMPPAD: u32 = 12
+pub const SFX_JUMP: u32 = 13
+pub const SFX_LAND: u32 = 14
+pub const SFX_UI_CLICK: u32 = 15
+
+pub const SHADING_ARENA: f32 = gota.render.SHADING_CUSTOM_0
+pub const SHADING_ACTOR: f32 = gota.render.SHADING_CUSTOM_1
+
+pub const MODE_MENU: u32 = 0
+pub const MODE_PLAYING: u32 = 1
+pub const MODE_POSTMATCH: u32 = 2
+
+pub const SKILL_ROOKIE: u32 = 0
+pub const SKILL_PRO: u32 = 1
+pub const SKILL_ACE: u32 = 2
+
+pub const MINH_BRONZE: u32 = 0
+pub const MINH_SILVER: u32 = 1
+pub const MINH_GOLD: u32 = 2
+
+pub const BANNER_NONE: u32 = 0
+pub const BANNER_BRONZE: u32 = 1
+pub const BANNER_SILVER: u32 = 2
+pub const BANNER_GOLD: u32 = 3
+pub const BANNER_PLATINUM: u32 = 4
+pub const BANNER_STOMP: u32 = 5
+pub const BANNER_OVERDRIVE: u32 = 6
+
+pub const KEY_CODE_UP: u32 = 256
+pub const KEY_CODE_DOWN: u32 = 257
+pub const KEY_CODE_LEFT: u32 = 258
+pub const KEY_CODE_RIGHT: u32 = 259
+pub const KEY_CODE_ENTER: u32 = 260
+pub const KEY_CODE_ESC: u32 = 261
+
+@repr(C)
+@derive(Copy)
+pub struct UvRect {
+    pub u0: f32
+    pub v0: f32
+    pub u1: f32
+    pub v1: f32
+}
+
+pub const UV_SPEEDO_DIAL: UvRect = UvRect { u0: 0.0, v0: 0.0, u1: 0.375, v1: 0.4375 }
+pub const UV_SPEEDO_NEEDLE: UvRect = UvRect { u0: 0.390625, v0: 0.0, u1: 0.484375, v1: 0.4375 }
+pub const UV_CROSSHAIR: UvRect = UvRect { u0: 0.5, v0: 0.0, u1: 0.75, v1: 0.5 }
+pub const UV_VIAL_EMPTY: UvRect = UvRect { u0: 0.0, v0: 0.5, u1: 0.109375, v1: 1.0 }
+pub const UV_VIAL_BLOOD: UvRect = UvRect { u0: 0.125, v0: 0.5, u1: 0.234375, v1: 1.0 }
+pub const UV_VIAL_OVERDRIVE: UvRect = UvRect { u0: 0.25, v0: 0.5, u1: 0.359375, v1: 1.0 }
+
+pub const UV_ARENA_VELODROME: UvRect = UvRect { u0: 0.001953125, v0: 0.020833334, u1: 0.330078125, v1: 0.9791667 }
+pub const UV_ARENA_SPIRE_PIT: UvRect = UvRect { u0: 0.33496094, v0: 0.020833334, u1: 0.66308594, v1: 0.9791667 }
+pub const UV_ARENA_AMPHI_RING: UvRect = UvRect { u0: 0.66796875, v0: 0.020833334, u1: 0.99609375, v1: 0.9791667 }
+
+pub const UV_BLOOD_SPLAT_0: UvRect = UvRect { u0: 0.0, v0: 0.0, u1: 0.25, v1: 0.25 }
+pub const UV_BLOOD_SPLAT_1: UvRect = UvRect { u0: 0.25, v0: 0.0, u1: 0.5, v1: 0.25 }
+pub const UV_BLOOD_SPLAT_2: UvRect = UvRect { u0: 0.5, v0: 0.0, u1: 0.75, v1: 0.25 }
+pub const UV_BLOOD_SPLAT_3: UvRect = UvRect { u0: 0.75, v0: 0.0, u1: 1.0, v1: 0.25 }
+pub const UV_MUZZLE_BURST: UvRect = UvRect { u0: 0.0, v0: 0.265625, u1: 0.375, v1: 0.640625 }
+pub const UV_SHOCKWAVE_RING: UvRect = UvRect { u0: 0.390625, v0: 0.265625, u1: 0.765625, v1: 0.640625 }
+pub const UV_CONTACT_SHADOW: UvRect = UvRect { u0: 0.8125, v0: 0.265625, u1: 0.9375, v1: 0.390625 }
+pub const UV_BLOOD_DROPLET: UvRect = UvRect { u0: 0.8125, v0: 0.421875, u1: 0.9375, v1: 0.546875 }
+pub const UV_SMOKE_TRAIL: UvRect = UvRect { u0: 0.01171875, v0: 0.703125, u1: 0.98828125, v1: 0.9375 }
+
+pub enum MidairTier {
+    Bronze
+    Silver
+    Gold
+    Platinum
+}
+
+pub fn meters_to_units(meters: f32) -> f32 {
+    meters * UNITS_PER_METER
+}
+
+pub fn units_to_meters(units: f32) -> f32 {
+    units * METERS_PER_UNIT
+}
+
+pub fn classify_midair_tier(height_u: f32) -> MidairTier {
+    if height_u <= BRONZE_MAX_U {
+        .Bronze
+    } else if height_u <= SILVER_MAX_U {
+        .Silver
+    } else if height_u <= GOLD_MAX_U {
+        .Gold
+    } else {
+        .Platinum
+    }
+}
+
+pub fn tier_points(tier: MidairTier) -> i32 {
+    match tier {
+        .Bronze => 1
+        .Silver => 2
+        .Gold => 4
+        .Platinum => 8
+    }
+}
+
+pub fn min_height_for_setting(setting: u32) -> f32 {
+    if setting == MINH_SILVER {
+        MIN_HEIGHT_SILVER_U
+    } else if setting == MINH_GOLD {
+        MIN_HEIGHT_GOLD_U
+    } else {
+        MIN_HEIGHT_BRONZE_U
+    }
+}
+
+pub fn blood_splat_uv(idx: u32) -> UvRect {
+    let m = idx % 4
+    if m == 0 { UV_BLOOD_SPLAT_0 }
+    else if m == 1 { UV_BLOOD_SPLAT_1 }
+    else if m == 2 { UV_BLOOD_SPLAT_2 }
+    else { UV_BLOOD_SPLAT_3 }
+}
+
+pub fn next_rng(mut rng: u32) -> u32 {
+    let x = rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    if x == 0u32 { x = 0x9E37_79B9u32 }
+    rng = x
+    x
+}
+
+pub fn next_rng_f32(mut rng: u32) -> f32 {
+    let x = next_rng(mut rng)
+    (x & 0xFFFFu32).to_f32() / 65535.0
+}
+
+pub fn next_rng_signed(mut rng: u32) -> f32 {
+    next_rng_f32(mut rng) * 2.0 - 1.0
+}
