@@ -6,7 +6,7 @@ Play live: **[https://hemorush.xonecas.io](https://hemorush.xonecas.io)**
 
 ![HEMORUSH aerial duel in Blood Velodrome](assets/gameplay-velodrome.png)
 
-A 120 Hz aerial rocket-arena FPS written in Blood (`445 KB` WebAssembly module and native Linux Wayland/X11/Headless GLES 3.0 binary) on [Gota `v0.8.2`](https://github.com/sacenox/gota). Rocket jump with zero self-damage, air-strafe across open-sky concrete bowls, and land elevation-tiered midair airshots against bots.
+A 120 Hz aerial rocket-arena FPS written in Blood (`441 KB` WebAssembly module and native Linux Wayland/X11/Headless GLES 3.0 binary) on [Gota `v0.8.4`](https://github.com/sacenox/gota). Rocket jump with zero self-damage, air-strafe across open-sky concrete bowls, and land elevation-tiered midair airshots against bots.
 
 ## Gameplay
 
@@ -48,7 +48,7 @@ blood test hemorush. && blood test hemorush_native.
 
 ### Web (WASM + WebGL2)
 
-Build the release WebAssembly module (`445 KB`) and start the local server:
+Build the release WebAssembly module (`441 KB`) and start the local server:
 
 ```sh
 ./scripts/build.sh && ./scripts/serve.sh
@@ -85,7 +85,7 @@ Optional: re-synthesize the 32-bar 174 BPM Drum & Bass soundtrack (`web/audio/so
 ## Layout
 
 - `game/`: Pure `caps: []` 120 Hz simulation, physics, BVH arena colliders, bot AI, camera, HUD, and WebAssembly exports in Blood.
-- `native/`: Native Linux host (`hemorush_native`) using `gota` `v0.8.2` Wayland/X11/Headless GLES 3.0, PulseAudio/ALSA audio, custom cel-shading hooks, and XDG persistence.
+- `native/`: Native Linux host (`hemorush_native`) using `gota` `v0.8.4` Wayland/X11/Headless GLES 3.0, PulseAudio/ALSA audio, custom cel-shading hooks, and XDG persistence.
 - `web/`: Thin WebGL2 and Web Audio shell synced from `sacenox/gota`, exported `.glb` models, UI/VFX textures, and audio assets.
 - `art/`: Baku (Blood) procedural 3D asset pipelines for the arenas, pylons, launcher, rockets, vials, and `R1 // SYRINGE SPRINTER` rig.
 - `tools/`: Blood asset generators for SFX (`sfx_gen`) and the 174 BPM soundtrack (`music_synth`, `music_gen`).
