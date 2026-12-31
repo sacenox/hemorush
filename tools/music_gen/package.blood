@@ -4,4 +4,7 @@ Package {
     entry: "hemorush.music_gen.main"
     caps: [.Fs, .Stdio]
     test_caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "hemorush.music_synth", caps: [] }
+    ]
 }

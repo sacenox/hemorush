@@ -6,7 +6,6 @@ pub const FONT_PLUS_MID_RATIO: f32 = 0.3184
 pub const FONT_MINUS_MID_RATIO: f32 = 0.3926
 
 @repr(C)
-@derive(Copy)
 pub struct TextBuf {
     pub bytes: [u8; 64]
     pub len: u64
@@ -81,7 +80,6 @@ pub fn text_y_vcenter_ratio(cy: f32, size_px: f32, ratio: f32) -> f32 {
 }
 
 @repr(C)
-@derive(Copy)
 pub struct MenuLayout {
     pub sc: f32
     pub x0: f32
@@ -200,7 +198,6 @@ pub fn compute_menu_layout(wf: f32, hf: f32) -> MenuLayout {
 }
 
 @repr(C)
-@derive(Copy)
 pub struct SettingsPanelLayout {
     pub sc: f32
     pub is_pause: bool
@@ -283,7 +280,6 @@ pub fn compute_settings_panel_layout(wf: f32, hf: f32, is_pause: bool) -> Settin
 }
 
 @repr(C)
-@derive(Copy)
 pub struct TelemetryLayout {
     pub sc: f32
     pub is_ffa: bool

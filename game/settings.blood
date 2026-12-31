@@ -225,7 +225,7 @@ pub fn Settings.slider_frac(st: Settings, row: u32) -> f32 {
 
 pub fn compute_music_loop_params(
     mode: u32,
-    overdrive_active: bool,
+    overdrive_timer: f32,
     muted: bool,
     music_vol: f32,
 ) -> (f32, f32) {
@@ -234,7 +234,7 @@ pub fn compute_music_loop_params(
         return (0.0, 1.0)
     }
     if mode == MODE_PLAYING {
-        let pitch: f32 = if overdrive_active { OVERDRIVE_MUSIC_PITCH } else { 1.0 }
+        let pitch: f32 = if overdrive_timer > 0.0 { OVERDRIVE_MUSIC_PITCH } else { 1.0 }
         (vol, pitch)
     } else {
         (vol * MUSIC_DUCK_FACTOR, 1.0)

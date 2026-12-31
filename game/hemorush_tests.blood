@@ -24,7 +24,7 @@ priv fn make_test_state() -> State {
         muzzle_flash_timer: 0.0
         muzzle_angle: 0.0
         last_spawn_idx: [0u32, 1u32, 2u32, 3u32]
-        pilots: [EMPTY_PILOT; 4]
+        pilots: empty_pilots()
         bot_brains: [EMPTY_BOT_BRAIN; 4]
         fps_cam: gota.camera.EMPTY_FPS_CAMERA
         input: gota.input.EMPTY_INPUT_STATE
@@ -39,7 +39,7 @@ priv fn make_test_state() -> State {
         banner: EMPTY_BANNER
         killfeed: [EMPTY_KILLFEED; 3]
         rockets: [DEAD_ROCKET; 24]
-        trails: [EMPTY_ROCKET_TRAIL; 16]
+        trails: empty_rocket_trails()
         vials: [DEAD_VIAL; 16]
         flashes: [DEAD_FLASH; 12]
         gibs: [DEAD_GIB; 32]
@@ -161,7 +161,7 @@ test "abyss oob safety net respawns fallen pilot cleanly" {
 
 test "unit conversion and midair height tier scoring" {
     assert(gota.math.absf(meters_to_units(1.0) - 32.0) < 0.001)
-    assert(gota.math.absf(units_to_meters(512.0) - 16.0) < 0.001)
+    assert(gota.math.absf(512.0 * METERS_PER_UNIT - 16.0) < 0.001)
     assert(tier_points(classify_midair_tier(128.0)) == 1)
     assert(tier_points(classify_midair_tier(256.0)) == 1)
     assert(tier_points(classify_midair_tier(257.0)) == 2)
@@ -447,8 +447,10 @@ test "bot ai leads rising target ballistically and clamps intercept to bvh floor
     let tgt = gota.math.vec3(0.0, 6.0, -20.0)
     let vel = gota.math.vec3(8.0, 10.0, 0.0)
 
-    let p_norm = compute_ballistic_intercept(eye, tgt, vel, ROCKET_SPEED_M, 25.0)
-    let p_od = compute_ballistic_intercept(eye, tgt, vel, OVERDRIVE_ROCKET_SPEED_M, 25.0)
+    let empty_nodes = [gota.physics.EMPTY_BVH_NODE; 1]
+    let empty_tris = [gota.physics.EMPTY_TRI; 1]
+    let p_norm = compute_ballistic_intercept_bvh(eye, tgt, vel, ROCKET_SPEED_M, 25.0, empty_nodes[0..0], empty_tris[0..0])
+    let p_od = compute_ballistic_intercept_bvh(eye, tgt, vel, OVERDRIVE_ROCKET_SPEED_M, 25.0, empty_nodes[0..0], empty_tris[0..0])
     assert(p_norm.x > p_od.x)
     assert(p_od.x > 1.5)
 
@@ -694,25 +696,25 @@ test "sensitivity and invert y scale camera yaw and pitch accurately" {
 }
 
 test "music loop volume ducking overdrive pitch and sfx volume scaling" {
-    let (g_play, p_play) = compute_music_loop_params(MODE_PLAYING, false, false, 0.55)
+    let (g_play, p_play) = compute_music_loop_params(MODE_PLAYING, 0.0, false, 0.55)
     assert(gota.math.absf(g_play - 0.55) < 0.001)
     assert(gota.math.absf(p_play - 1.0) < 0.001)
 
-    let (g_od, p_od) = compute_music_loop_params(MODE_PLAYING, true, false, 0.55)
+    let (g_od, p_od) = compute_music_loop_params(MODE_PLAYING, 12.0, false, 0.55)
     assert(gota.math.absf(g_od - 0.55) < 0.001)
     assert(gota.math.absf(p_od - OVERDRIVE_MUSIC_PITCH) < 0.001)
 
-    let (g_menu, p_menu) = compute_music_loop_params(MODE_MENU, false, false, 0.55)
+    let (g_menu, p_menu) = compute_music_loop_params(MODE_MENU, 0.0, false, 0.55)
     assert(gota.math.absf(g_menu - 0.55 * MUSIC_DUCK_FACTOR) < 0.001)
     assert(gota.math.absf(p_menu - 1.0) < 0.001)
 
-    let (g_pause, _) = compute_music_loop_params(MODE_PAUSED, true, false, 0.80)
+    let (g_pause, _) = compute_music_loop_params(MODE_PAUSED, 12.0, false, 0.80)
     assert(gota.math.absf(g_pause - 0.80 * MUSIC_DUCK_FACTOR) < 0.001)
 
-    let (g_mute, _) = compute_music_loop_params(MODE_PLAYING, true, true, 0.80)
+    let (g_mute, _) = compute_music_loop_params(MODE_PLAYING, 12.0, true, 0.80)
     assert(g_mute == 0.0)
 
-    let (g_zero, _) = compute_music_loop_params(MODE_PLAYING, false, false, 0.0)
+    let (g_zero, _) = compute_music_loop_params(MODE_PLAYING, 0.0, false, 0.0)
     assert(g_zero == 0.0)
 
     let s = make_test_state()

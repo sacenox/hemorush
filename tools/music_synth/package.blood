@@ -1,0 +1,6 @@
+Package {
+    name: "hemorush.music_synth"
+    src: "."
+    caps: []
+    test_caps: []
+}

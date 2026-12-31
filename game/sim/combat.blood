@@ -1,7 +1,6 @@
 namespace hemorush
 
 @repr(C)
-@derive(Copy)
 pub struct Pilot {
     pub body: gota.physics.CapsuleBody
     pub yaw: f32
@@ -21,23 +20,29 @@ pub struct Pilot {
     pub is_bot: bool
 }
 
-pub const EMPTY_PILOT: Pilot = Pilot {
-    body: gota.physics.EMPTY_CAPSULE_BODY
-    yaw: 0.0
-    pitch: 0.0
-    alive: true
-    respawn_timer: 0.0
-    fire_cooldown: 0.0
-    vials: 0
-    overdrive_timer: 0.0
-    score: 0
-    midairs_count: 0
-    stomps_count: 0
-    jumppad_cd: 0.0
-    shoot_anim_timer: 0.0
-    run_phase: 0.0
-    air_blend: 0.0
-    is_bot: false
+pub fn empty_pilot() -> Pilot {
+    Pilot {
+        body: gota.physics.EMPTY_CAPSULE_BODY
+        yaw: 0.0
+        pitch: 0.0
+        alive: true
+        respawn_timer: 0.0
+        fire_cooldown: 0.0
+        vials: 0
+        overdrive_timer: 0.0
+        score: 0
+        midairs_count: 0
+        stomps_count: 0
+        jumppad_cd: 0.0
+        shoot_anim_timer: 0.0
+        run_phase: 0.0
+        air_blend: 0.0
+        is_bot: false
+    }
+}
+
+pub fn empty_pilots() -> [Pilot; 4] {
+    [empty_pilot(), empty_pilot(), empty_pilot(), empty_pilot()]
 }
 
 @repr(C)
@@ -65,17 +70,27 @@ pub const DEAD_ROCKET: Rocket = Rocket {
 }
 
 @repr(C)
-@derive(Copy)
 pub struct RocketTrail {
     pub trail: gota.vfx.RibbonTrail
     pub overdrive: bool
     pub active: bool
 }
 
-pub const EMPTY_ROCKET_TRAIL: RocketTrail = RocketTrail {
-    trail: gota.vfx.EMPTY_RIBBON_TRAIL
-    overdrive: false
-    active: false
+pub fn empty_rocket_trail() -> RocketTrail {
+    RocketTrail {
+        trail: gota.vfx.EMPTY_RIBBON_TRAIL
+        overdrive: false
+        active: false
+    }
+}
+
+pub fn empty_rocket_trails() -> [RocketTrail; 16] {
+    [
+        empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(),
+        empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(),
+        empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(),
+        empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(), empty_rocket_trail(),
+    ]
 }
 
 @repr(C)
@@ -233,7 +248,7 @@ pub const EMPTY_RECORDS: CareerRecords = CareerRecords {
 }
 
 pub fn Pilot.spawn_at(pos: gota.math.Vec3, yaw: f32, is_bot: bool) -> Pilot {
-    let p = EMPTY_PILOT
+    let p = empty_pilot()
     p.body = gota.physics.CapsuleBody.new(pos)
     p.yaw = yaw
     p.pitch = 0.0
@@ -590,14 +605,21 @@ pub fn spawn_gib_burst(
     }
 }
 
+@derive(Copy)
+pub enum ExplosionKind {
+    Rocket
+    Gib
+}
+
 pub fn spawn_explosion_vfx(
     mut particles: gota.vfx.ParticlePool,
     mut flashes: [ExplosionFlash; 12],
     mut rng: u32,
     origin: gota.math.Vec3,
     overdrive: bool,
-    is_gib: bool,
+    kind: ExplosionKind,
 ) {
+    let is_gib = kind is .Gib
     for i in 0u64..MAX_FLASHES {
         if !flashes[i].active {
             flashes[i] = ExplosionFlash {

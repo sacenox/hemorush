@@ -163,6 +163,7 @@ pub const UV_CONTACT_SHADOW: UvRect = UvRect { u0: 0.8125, v0: 0.265625, u1: 0.9
 pub const UV_BLOOD_DROPLET: UvRect = UvRect { u0: 0.8125, v0: 0.421875, u1: 0.9375, v1: 0.546875 }
 pub const UV_SMOKE_TRAIL: UvRect = UvRect { u0: 0.01171875, v0: 0.703125, u1: 0.98828125, v1: 0.9375 }
 
+@derive(Copy)
 pub enum MidairTier {
     Bronze
     Silver
@@ -172,10 +173,6 @@ pub enum MidairTier {
 
 pub fn meters_to_units(meters: f32) -> f32 {
     meters * UNITS_PER_METER
-}
-
-pub fn units_to_meters(units: f32) -> f32 {
-    units * METERS_PER_UNIT
 }
 
 pub fn classify_midair_tier(height_u: f32) -> MidairTier {

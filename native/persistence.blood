@@ -1,0 +1,153 @@
+namespace hemorush_native
+
+pub fn resolve_state_dir() -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var("XDG_STATE_HOME") {
+        .Some(v) => {
+            let trimmed = v.trim()
+            if trimmed.len() > 0u64 {
+                return .Some(std.path.join(trimmed, "hemorush"))
+            }
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("HOME") {
+        .Some(h) => {
+            let trimmed = h.trim()
+            if trimmed.len() > 0u64 {
+                return .Some(std.path.join(trimmed, ".local/state/hemorush"))
+            }
+        }
+        .None => {}
+    }
+    .None
+}
+
+priv fn fmt_f32_2(v: f32) -> str {
+    let scaled = std.f64.round(v.to_f64() * 100.0).to_i64()
+    let neg = scaled < 0i64
+    let mag = if neg { -scaled } else { scaled }
+    let whole = mag / 100i64
+    let frac = mag % 100i64
+    let prefix = if neg { "-" } else { "" }
+    if frac < 10i64 {
+        "${prefix}${whole}.0${frac}"
+    } else {
+        "${prefix}${whole}.${frac}"
+    }
+}
+
+priv fn clamp_i32_record(v: i64, max_v: i32) -> i32 {
+    if v < 0i64 || v > max_v.to_i64() { 0 } else { v.to_i32() }
+}
+
+priv fn clamp_u32_record(v: i64, max_v: u32) -> u32 {
+    if v < 0i64 || v > max_v.to_i64() { 0u32 } else { v.to_u32() }
+}
+
+priv fn load_records_file(mut state: hemorush.State, path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        if !std.sys.Fs.exists(path)? {
+            return
+        }
+        let raw = std.sys.Fs.read(path)?
+        if raw.len() == 0u64 || raw.len() > 1024u64 {
+            return
+        }
+        try {
+            let cur = std.json.Cursor.new(raw.view_of())
+            let best_score = clamp_i32_record(cur.i64_or("bestScore", 0i64)?, hemorush.RECORD_MAX_SCORE)
+            let best_height = clamp_i32_record(cur.i64_or("bestHeight", 0i64)?, hemorush.RECORD_MAX_HEIGHT_U)
+            let best_midairs = clamp_u32_record(cur.i64_or("bestMidairs", 0i64)?, hemorush.RECORD_MAX_MIDAIRS)
+            let matches_won = clamp_u32_record(cur.i64_or("matchesWon", 0i64)?, hemorush.RECORD_MAX_WINS)
+            state.load_records_validated(best_score, best_height, best_midairs, matches_won)
+        } catch {
+            std.json.Bad { .. } => {
+                std.sys.Stdio.eprintln("hemorush-native: ignoring malformed records file '$path'")
+            }
+        }
+    } catch {
+        std.sys.IoError { path: p, kind } => {
+            std.sys.Stdio.eprintln("hemorush-native: failed reading records '$p': $kind")
+        }
+    }
+}
+
+priv fn load_settings_file(mut state: hemorush.State, path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        if !std.sys.Fs.exists(path)? {
+            return
+        }
+        let raw = std.sys.Fs.read(path)?
+        if raw.len() == 0u64 || raw.len() > 1024u64 {
+            return
+        }
+        try {
+            let cur = std.json.Cursor.new(raw.view_of())
+            let sens = cur.f64_or("sensitivity", hemorush.SENS_DEFAULT.to_f64())?.to_f32()
+            let fov = cur.f64_or("fovDeg", hemorush.FOV_DEFAULT_DEG.to_f64())?.to_f32()
+            let music = cur.f64_or("musicVol", hemorush.MUSIC_VOL_DEFAULT.to_f64())?.to_f32()
+            let sfx = cur.f64_or("sfxVol", hemorush.SFX_VOL_DEFAULT.to_f64())?.to_f32()
+            let inv: u32 = match cur.opt_field("invertY")? {
+                .Some(vf) => {
+                    let k = vf.kind()?
+                    if k == std.json.Kind.Bool {
+                        if vf.as_bool()? { 1u32 } else { 0u32 }
+                    } else if k == std.json.Kind.Number {
+                        if vf.as_i64()? != 0i64 { 1u32 } else { 0u32 }
+                    } else {
+                        0u32
+                    }
+                }
+                .None => 0u32
+            }
+            state.load_settings_validated(sens, fov, music, sfx, inv)
+        } catch {
+            std.json.Bad { .. } => {
+                std.sys.Stdio.eprintln("hemorush-native: ignoring malformed settings file '$path'")
+            }
+        }
+    } catch {
+        std.sys.IoError { path: p, kind } => {
+            std.sys.Stdio.eprintln("hemorush-native: failed reading settings '$p': $kind")
+        }
+    }
+}
+
+pub fn load_persisted_state(mut state: hemorush.State, dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    load_records_file(mut state, std.path.join(dir, "records.json"))
+    load_settings_file(mut state, std.path.join(dir, "settings.json"))
+}
+
+pub fn save_dirty_state(mut state: hemorush.State, dir: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let rec_dirty = state.records.dirty
+    let set_dirty = state.settings.dirty
+    if !rec_dirty && !set_dirty {
+        return
+    }
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        if rec_dirty {
+            let bs = state.records.best_score
+            let bh = state.records.best_height_u
+            let bm = state.records.best_midairs
+            let mw = state.records.matches_won
+            let json = "{\"bestScore\":${bs},\"bestHeight\":${bh},\"bestMidairs\":${bm},\"matchesWon\":${mw}}\n"
+            std.sys.Fs.write(std.path.join(dir, "records.json"), std.bytes.of_str(json))?
+            state.records.dirty = false
+        }
+        if set_dirty {
+            let sens = fmt_f32_2(state.settings.sensitivity)
+            let fov = fmt_f32_2(state.settings.fov_deg)
+            let mvol = fmt_f32_2(state.settings.music_vol)
+            let svol = fmt_f32_2(state.settings.sfx_vol)
+            let inv = if state.settings.invert_y { "true" } else { "false" }
+            let json = "{\"sensitivity\":${sens},\"fovDeg\":${fov},\"musicVol\":${mvol},\"sfxVol\":${svol},\"invertY\":${inv}}\n"
+            std.sys.Fs.write(std.path.join(dir, "settings.json"), std.bytes.of_str(json))?
+            state.settings.dirty = false
+        }
+    } catch {
+        std.sys.IoError { path: p, kind } => {
+            std.sys.Stdio.eprintln("hemorush-native: failed writing state '$p': $kind")
+        }
+    }
+}

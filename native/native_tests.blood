@@ -1,0 +1,269 @@
+namespace hemorush_native
+
+test "cli parser handles display audio shot frames dump-png and vsync" {
+    let args = [
+        "--display", "headless",
+        "--audio", "null",
+        "--shot", "midair-gib",
+        "--arena", "2",
+        "--mode", "ffa",
+        "--frames", "12",
+        "--dump-png", "/tmp/hemorush-test.png",
+        "--width", "1920",
+        "--height", "1080",
+    ]
+    let cfg = try { parse_cli(args)? } catch {
+        _ => {
+            assert(false)
+            return
+        }
+    }
+    assert(cfg.display is .Headless)
+    assert(cfg.audio is .Null)
+    assert(cfg.shot == 4u32)
+    assert(cfg.arena == 2)
+    assert(cfg.game_mode == 1)
+    assert(cfg.frames == 12u64)
+    assert(cfg.dump_png == "/tmp/hemorush-test.png")
+    assert(cfg.width == 1920u32)
+    assert(cfg.height == 1080u32)
+    assert(!cfg.vsync)
+    assert(!cfg.show_help)
+}
+
+test "shot parser recognizes all named presets and numeric aliases" {
+    assert(parse_shot_name("velodrome") == .Some(1u32))
+    assert(parse_shot_name("gameplay") == .Some(1u32))
+    assert(parse_shot_name("spire-pit") == .Some(2u32))
+    assert(parse_shot_name("amphi-ring") == .Some(3u32))
+    assert(parse_shot_name("midair-gib") == .Some(4u32))
+    assert(parse_shot_name("arena-select") == .Some(5u32))
+    assert(parse_shot_name("telemetry-slip") == .Some(6u32))
+    assert(parse_shot_name("settings") == .Some(7u32))
+    assert(parse_shot_name("pause") == .Some(8u32))
+    assert(parse_shot_name("4") == .Some(4u32))
+    assert(parse_shot_name("bogus") == .None)
+}
+
+test "manifest parser loads all 14 glbs including asset id zero" {
+    provide { std.sys.Host } {
+        let web_dir = try { resolve_web_dir()? } catch {
+            _ => { assert(false); return }
+        }
+        let raw = try { std.sys.Fs.read(std.path.join(web_dir, "models/manifest.json"))? } catch {
+            _ => { assert(false); return }
+        }
+        let specs = try { parse_hemorush_manifest(raw.view_of())? } catch {
+            _ => { assert(false); return }
+        }
+        assert(specs.len() == 14u64)
+        assert(specs[0u64].id == hemorush.ASSET_FLOOR)
+        assert(specs[13u64].id == hemorush.ASSET_SPRINTER)
+    }
+}
+
+test "all 15 sfx wav cues decode cleanly at 48khz" {
+    provide { std.sys.Host } {
+        let web_dir = try { resolve_web_dir()? } catch {
+            _ => { assert(false); return }
+        }
+        let clips = try { load_sfx_clips(web_dir, gota.audio_out.DEFAULT_SAMPLE_RATE)? } catch {
+            _ => { assert(false); return }
+        }
+        assert(clips.len() == 15u64)
+        for i in 0u64..clips.len() {
+            let (cid, clip) = clips[i]
+            assert(cid >= 1u32 && cid <= 15u32)
+            assert(clip.sample_rate == gota.audio_out.DEFAULT_SAMPLE_RATE)
+            assert(clip.samples.len() > 200u64)
+        }
+    }
+}
+
+test "shader hooks splice into valid glb and world fragment shaders" {
+    let hooks = hemorush_shader_hooks()
+    let glb_fs = gota.native_host.build_glb3d_fs(hooks.glb_pre_sample_fs, hooks.glb_custom_fs, hooks.post_pbr_hook)
+    let world_fs = gota.native_host.build_world3d_fs(hooks.world_custom_fs)
+    assert(glb_fs.contains("evalVelodromeLights"))
+    assert(glb_fs.contains("evalCustomGlbShading"))
+    assert(world_fs.contains("evalCustomWorldShading"))
+}
+
+test "key and mouse mapping matches hemorush input codes" {
+    assert(map_window_key_to_hemorush(gota.window.KEY_UP) == hemorush.KEY_CODE_UP)
+    assert(map_window_key_to_hemorush(gota.window.KEY_DOWN) == hemorush.KEY_CODE_DOWN)
+    assert(map_window_key_to_hemorush(gota.window.KEY_LEFT) == hemorush.KEY_CODE_LEFT)
+    assert(map_window_key_to_hemorush(gota.window.KEY_RIGHT) == hemorush.KEY_CODE_RIGHT)
+    assert(map_window_key_to_hemorush(gota.window.KEY_RETURN) == hemorush.KEY_CODE_ENTER)
+    assert(map_window_key_to_hemorush(gota.window.KEY_ESCAPE) == hemorush.KEY_CODE_ESC)
+    assert(map_window_key_to_hemorush(115u32) == 115u32)
+    assert(map_window_mouse_button(gota.window.MOUSE_LEFT) == 0u32)
+    assert(map_window_mouse_button(gota.window.MOUSE_MIDDLE) == 1u32)
+    assert(map_window_mouse_button(gota.window.MOUSE_RIGHT) == 2u32)
+}
+
+test "xdg persistence roundtrips settings and records in temp dir" {
+    provide { std.sys.Host } {
+        let tmp = "/tmp/hemorush-native-persist-test-${std.perf.now_ns()}"
+        let s1 = new_hemorush_state()
+        s1.load_settings_validated(1.45f32, 112.0f32, 0.70f32, 0.85f32, 1u32)
+        s1.settings.dirty = true
+        s1.records.best_score = 42
+        s1.records.best_height_u = 1120
+        s1.records.best_midairs = 14u32
+        s1.records.matches_won = 7u32
+        s1.records.dirty = true
+
+        save_dirty_state(mut s1, tmp)
+        assert(!s1.settings.dirty)
+        assert(!s1.records.dirty)
+
+        let s2 = new_hemorush_state()
+        load_persisted_state(mut s2, tmp)
+        assert(std.f32.abs(s2.settings.sensitivity - 1.45f32) < 0.01f32)
+        assert(std.f32.abs(s2.settings.fov_deg - 112.0f32) < 0.5f32)
+        assert(std.f32.abs(s2.settings.music_vol - 0.70f32) < 0.01f32)
+        assert(std.f32.abs(s2.settings.sfx_vol - 0.85f32) < 0.01f32)
+        assert(s2.settings.invert_y)
+        assert(s2.records.best_score == 42)
+        assert(s2.records.best_height_u == 1120)
+        assert(s2.records.best_midairs == 14u32)
+        assert(s2.records.matches_won == 7u32)
+
+        let _: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.remove(std.path.join(tmp, "settings.json"))?
+            std.sys.Fs.remove(std.path.join(tmp, "records.json"))?
+            std.sys.Fs.remove(tmp)?
+        }
+    }
+}
+
+test "native input drives menu launch capture mouse delta mute and pause" {
+    provide { std.Unsafe, gota.window.WindowSys } {
+        let win = gota.window.Window.open_headless(gota.window.WindowDesc {
+            title: "test"
+            width: 1280u32
+            height: 720u32
+            backend: .Headless
+        })
+        let s = new_hemorush_state()
+        let ni = NativeInput.new(1280u32, 720u32)
+        let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+        let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+        let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+
+        let ev_launch = [
+            gota.window.Event.KeyDown { scancode: 0u32, keycode: gota.window.KEY_RETURN, mods: 0u32 },
+            gota.window.Event.KeyUp { scancode: 0u32, keycode: gota.window.KEY_RETURN, mods: 0u32 },
+        ]
+        ni.apply_events(mut s, mut win, ev_launch, true)
+        ni.sync_pointer_lock(mut s, mut win, true)
+        assert(s.mode == hemorush.MODE_PLAYING)
+        assert(ni.captured)
+        assert(win.mouse_mode() is .Captured)
+
+        let yaw_before = s.pilots[0u64].yaw
+        let ev_look_mute = [
+            gota.window.Event.MouseDelta { dx: 55.0f32, dy: -20.0f32 },
+            gota.window.Event.KeyDown { scancode: 0u32, keycode: 0x006du32, mods: 0u32 },
+            gota.window.Event.KeyUp { scancode: 0u32, keycode: 0x006du32, mods: 0u32 },
+        ]
+        ni.apply_events(mut s, mut win, ev_look_mute, true)
+        let n_cmd = s.step_frame(
+            0.0166667f32,
+            1280u32,
+            720u32,
+            mut cmd.slice_mut(0u64, cmd.len()),
+            mut data.slice_mut(0u64, data.len()),
+            mut idx.slice_mut(0u64, idx.len()),
+        )
+        assert(n_cmd > 10u32)
+        assert(std.f32.abs(s.pilots[0u64].yaw - yaw_before) > 0.05f32)
+        assert(s.sfx.muted)
+        assert(cmd[0u64] == gota.render.CMD_AUDIO_MUTE && cmd[2u64] == 1u32)
+
+        let ev_pause = [
+            gota.window.Event.KeyDown { scancode: 0u32, keycode: gota.window.KEY_ESCAPE, mods: 0u32 },
+            gota.window.Event.KeyUp { scancode: 0u32, keycode: gota.window.KEY_ESCAPE, mods: 0u32 },
+        ]
+        ni.apply_events(mut s, mut win, ev_pause, true)
+        let _ = s.step_frame(
+            0.0166667f32,
+            1280u32,
+            720u32,
+            mut cmd.slice_mut(0u64, cmd.len()),
+            mut data.slice_mut(0u64, data.len()),
+            mut idx.slice_mut(0u64, idx.len()),
+        )
+        ni.sync_pointer_lock(mut s, mut win, true)
+        assert(s.mode == hemorush.MODE_PAUSED)
+        assert(!ni.captured)
+        assert(win.mouse_mode() is .Visible)
+    }
+}
+
+test "headless gles3 renders hemorush velodrome with custom shaders and all assets" {
+    provide { std.sys.Host, std.Unsafe, gota.window.Dl, gota.window.WindowSys, gota.gl.GlSys } {
+        let win = gota.window.Window.open(gota.window.WindowDesc {
+            title: "hemorush-test"
+            width: 320u32
+            height: 180u32
+            vsync: false
+            backend: .Headless
+        })?
+        defer win.close()
+
+        let ctx = gota.gl.GlContext.create(win.native_surface(), 320u32, 180u32, false)?
+        defer ctx.destroy()
+
+        let out_fbo = ctx.gl.create_framebuffer()
+        let out_tex = ctx.gl.create_texture()
+        ctx.gl.bind_texture(gota.gl.GL_TEXTURE_2D, out_tex)
+        ctx.gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, gota.gl.GL_RGBA8.to_i32(), 320, 180, 0, gota.gl.GL_RGBA, gota.gl.GL_UNSIGNED_BYTE, .None)
+        ctx.gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, out_fbo)
+        ctx.gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_COLOR_ATTACHMENT0, gota.gl.GL_TEXTURE_2D, out_tex, 0)
+
+        let r3d = gota.native_host.Renderer3D.create_with_shaders(ctx.gl, 320u32, 180u32, hemorush_shader_hooks())?
+        defer r3d.destroy(ctx.gl)
+
+        let web_dir = resolve_web_dir()?
+        let (glb_count, tex_count) = load_scene_assets(mut r3d, ctx.gl, web_dir)?
+        assert(glb_count == 14u32)
+        assert(tex_count == 4u32)
+
+        let state = new_hemorush_state()
+        state.apply_shot_preset(1u32)
+        let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+        let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+        let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+
+        let n_cmd = state.step_frame(
+            0.0166667f32,
+            320u32,
+            180u32,
+            mut cmd.slice_mut(0u64, cmd.len()),
+            mut data.slice_mut(0u64, data.len()),
+            mut idx.slice_mut(0u64, idx.len()),
+        ).to_u64()
+        assert(n_cmd > 20u64)
+
+        r3d.execute(ctx.gl, cmd.view_of(), n_cmd, data.view_of(), data.len(), idx.view_of(), out_fbo)
+        ctx.gl.finish()
+        ctx.gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, out_fbo)
+        let pixels = ctx.gl.read_pixels_rgba(0, 0, 320u32, 180u32)
+        assert(pixels.len() == 320u64 * 180u64 * 4u64)
+        let distinct: u64 = 0u64
+        let r0 = pixels[0u64]
+        let g0 = pixels[1u64]
+        let b0 = pixels[2u64]
+        for k in 0u64..(320u64 * 180u64) {
+            if pixels[k * 4u64] != r0 || pixels[k * 4u64 + 1u64] != g0 || pixels[k * 4u64 + 2u64] != b0 {
+                distinct += 1u64
+            }
+        }
+        assert(distinct > 5000u64)
+        ctx.gl.delete_framebuffer(out_fbo)
+        ctx.gl.delete_texture(out_tex)
+        ctx.gl.check_error("headless_test")?
+    }
+}

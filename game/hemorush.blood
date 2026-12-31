@@ -86,7 +86,7 @@ pub fn State.init(mut s: State) {
     s.muzzle_flash_timer = 0.0
     s.muzzle_angle = 0.0
     s.last_spawn_idx = [0u32, 1u32, 2u32, 3u32]
-    s.pilots = [EMPTY_PILOT; 4]
+    s.pilots = empty_pilots()
     s.bot_brains = [EMPTY_BOT_BRAIN; 4]
     for i in 0u32..4u32 {
         let (sp, syaw) = arena_spawn_point(ARENA_VELODROME, i)
@@ -114,7 +114,7 @@ pub fn State.init(mut s: State) {
     s.banner = EMPTY_BANNER
     s.killfeed = [EMPTY_KILLFEED; 3]
     s.rockets = [DEAD_ROCKET; 24]
-    s.trails = [EMPTY_ROCKET_TRAIL; 16]
+    s.trails = empty_rocket_trails()
     s.vials = [DEAD_VIAL; 16]
     s.flashes = [DEAD_FLASH; 12]
     s.gibs = [DEAD_GIB; 32]
@@ -154,7 +154,7 @@ pub fn State.start_match(mut s: State) {
     s.banner = EMPTY_BANNER
     s.killfeed = [EMPTY_KILLFEED; 3]
     s.rockets = [DEAD_ROCKET; 24]
-    s.trails = [EMPTY_ROCKET_TRAIL; 16]
+    s.trails = empty_rocket_trails()
     s.vials = [DEAD_VIAL; 16]
     s.flashes = [DEAD_FLASH; 12]
     s.gibs = [DEAD_GIB; 32]
@@ -242,8 +242,8 @@ priv fn State.sync_camera_fov(mut s: State) {
 }
 
 priv fn State.sync_music_loop(mut s: State) {
-    let od = s.pilots[0].alive && s.pilots[0].overdrive_timer > 0.0
-    let (gain, pitch) = compute_music_loop_params(s.mode, od, s.sfx.muted, s.settings.music_vol)
+    let od_timer = if s.pilots[0].alive { s.pilots[0].overdrive_timer } else { 0.0 }
+    let (gain, pitch) = compute_music_loop_params(s.mode, od_timer, s.sfx.muted, s.settings.music_vol)
     s.loops.set_muted(s.sfx.muted)
     if gain > 0.001 {
         let _ = s.loops.set_cue(SFX_MUSIC_LOOP, gain, pitch, 0.0)
@@ -323,7 +323,6 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
         return true
     }
 
-    let placed = false
     for i in 0u64..MAX_ROCKETS {
         if !s.rockets[i].active {
             let tid = alloc_rocket_trail(mut s.trails, spawn_pos, od)
@@ -337,11 +336,11 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
                 fire_y: shooter.body.pos.y
                 age: 0.0
             }
-            placed = true
-            break
+            break true
         }
+    } else {
+        false
     }
-    placed
 }
 
 priv fn State.gib_pilot(
@@ -361,7 +360,7 @@ priv fn State.gib_pilot(
     }
 
     spawn_gib_burst(mut s.particles, mut s.gibs, mut s.rng, victim_pos, overdrive)
-    spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, victim_pos, overdrive, true)
+    spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, victim_pos, overdrive, .Gib)
     spawn_blood_decals(
         mut s.decals,
         s.bvh_nodes[0..s.bvh_node_count],
@@ -441,7 +440,7 @@ priv fn State.gib_pilot(
 
 priv fn State.detonate_rocket(mut s: State, rk: Rocket, hit_pos: gota.math.Vec3, direct_victim: i32) {
     push_rocket_trail_point(mut s.trails, rk.trail_idx, hit_pos)
-    spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, hit_pos, rk.overdrive, false)
+    spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, hit_pos, rk.overdrive, .Rocket)
     s.play_spatial(SFX_EXPLOSION, hit_pos, 0.85, 1.0)
 
     let nodes = s.bvh_nodes[0..s.bvh_node_count]
@@ -1120,7 +1119,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         }
         s.push_killfeed(BANNER_GOLD, 0, 1, 4, 612)
         spawn_gib_burst(mut s.particles, mut s.gibs, mut s.rng, hit_pos, false)
-        spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, hit_pos, false, true)
+        spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, hit_pos, false, .Gib)
         let _ = s.particles.step(0.12)
         for i in 0u64..MAX_GIBS {
             if s.gibs[i].active {
@@ -1436,24 +1435,20 @@ pub fn step(
     s.step_frame(dt, width, height, mut cmd, mut data, mut idx)
 }
 
-@export("hemorush_input_scancode")
-pub fn input_scancode(mut s: State, mask: u32, down: u32) {
-    s.input.on_scancode(mask, down != 0)
+pub fn State.on_scancode(mut s: State, mask: u32, down: bool) {
+    s.input.on_scancode(mask, down)
 }
 
-@export("hemorush_input_look")
-pub fn input_look(mut s: State, dx: f32, dy: f32) {
+pub fn State.on_look(mut s: State, dx: f32, dy: f32) {
     if !is_finite_f32(dx) || !is_finite_f32(dy) { return }
     if s.mode == MODE_PLAYING && s.shot_preset == 0 {
         s.input.on_look(dx, dy)
     }
 }
 
-@export("hemorush_input_pointer_lock")
-pub fn input_pointer_lock(mut s: State, locked: u32) {
-    let now_locked = locked != 0
-    s.input.pointer_locked = now_locked
-    if now_locked {
+pub fn State.on_pointer_lock(mut s: State, locked: bool) {
+    s.input.pointer_locked = locked
+    if locked {
         s.was_pointer_locked = true
     } else if s.was_pointer_locked && s.mode == MODE_PLAYING && s.shot_preset == 0 {
         s.mode = MODE_PAUSED
@@ -1464,31 +1459,8 @@ pub fn input_pointer_lock(mut s: State, locked: u32) {
     }
 }
 
-@export("hemorush_input_gamepad")
-pub fn input_gamepad(
-    mut s: State,
-    lx: f32, ly: f32,
-    rx: f32, ry: f32,
-    lt: f32, rt: f32,
-    buttons: u32,
-    connected: u32,
-) {
-    s.input.on_gamepad(lx, ly, rx, ry, lt, rt, buttons, connected != 0)
-    if connected != 0 {
-        if is_finite_f32(rt) && rt > 0.35 && s.mode == MODE_PLAYING {
-            s.fire_held = true
-        } else if !is_finite_f32(rt) || rt <= 0.20 {
-            s.fire_held = false
-        }
-    } else {
-        s.fire_held = false
-    }
-}
-
-@export("hemorush_input_key")
-pub fn input_key(mut s: State, code: u32, mods: u32, down: u32, repeat: u32) {
+pub fn State.on_key_press(mut s: State, code: u32, mods: u32) {
     let _ = mods
-    if down == 0 || repeat != 0 { return }
     if s.mode == MODE_MENU {
         if s.menu_settings_open {
             if code == KEY_CODE_ESC || code == 115 || code == 83 {
@@ -1588,8 +1560,7 @@ pub fn input_key(mut s: State, code: u32, mods: u32, down: u32, repeat: u32) {
     }
 }
 
-@export("hemorush_input_pointer")
-pub fn input_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel: f32) {
+pub fn State.on_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel: f32) {
     let _ = wheel
     if !is_finite_f32(x) || !is_finite_f32(y) { return }
     if s.mode == MODE_PLAYING {
@@ -1616,9 +1587,76 @@ pub fn input_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel
     }
 }
 
+pub fn State.wants_lock(s: State) -> bool {
+    s.mode == MODE_PLAYING && s.shot_preset == 0
+}
+
+pub fn State.set_game_mode_value(mut s: State, gm: u32) {
+    s.game_mode = if gm == GAME_FFA { GAME_FFA } else { GAME_DUEL }
+}
+
+pub fn State.load_settings_validated(
+    mut s: State,
+    sens: f32,
+    fov_deg: f32,
+    music_vol: f32,
+    sfx_vol: f32,
+    invert_y: u32,
+) {
+    s.settings.load_validated(sens, fov_deg, music_vol, sfx_vol, invert_y)
+    s.sync_camera_fov()
+}
+
+@export("hemorush_input_scancode")
+pub fn input_scancode(mut s: State, mask: u32, down: u32) {
+    s.on_scancode(mask, down != 0)
+}
+
+@export("hemorush_input_look")
+pub fn input_look(mut s: State, dx: f32, dy: f32) {
+    s.on_look(dx, dy)
+}
+
+@export("hemorush_input_pointer_lock")
+pub fn input_pointer_lock(mut s: State, locked: u32) {
+    s.on_pointer_lock(locked != 0)
+}
+
+@export("hemorush_input_gamepad")
+pub fn input_gamepad(
+    mut s: State,
+    lx: f32, ly: f32,
+    rx: f32, ry: f32,
+    lt: f32, rt: f32,
+    buttons: u32,
+    connected: u32,
+) {
+    s.input.on_gamepad(lx, ly, rx, ry, lt, rt, buttons, connected != 0)
+    if connected != 0 {
+        if is_finite_f32(rt) && rt > 0.35 && s.mode == MODE_PLAYING {
+            s.fire_held = true
+        } else if !is_finite_f32(rt) || rt <= 0.20 {
+            s.fire_held = false
+        }
+    } else {
+        s.fire_held = false
+    }
+}
+
+@export("hemorush_input_key")
+pub fn input_key(mut s: State, code: u32, mods: u32, down: u32, repeat: u32) {
+    if down == 0 || repeat != 0 { return }
+    s.on_key_press(code, mods)
+}
+
+@export("hemorush_input_pointer")
+pub fn input_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel: f32) {
+    s.on_pointer(kind, x, y, button, wheel)
+}
+
 @export("hemorush_wants_pointer_lock")
 pub fn wants_pointer_lock(s: State) -> u32 {
-    if s.mode == MODE_PLAYING && s.shot_preset == 0 { 1 } else { 0 }
+    if s.wants_lock() { 1 } else { 0 }
 }
 
 @export("hemorush_is_muted")
@@ -1635,7 +1673,7 @@ pub fn set_arena(mut s: State, arena: u32) {
 
 @export("hemorush_set_game_mode")
 pub fn set_game_mode(mut s: State, gm: u32) {
-    s.game_mode = if gm == GAME_FFA { GAME_FFA } else { GAME_DUEL }
+    s.set_game_mode_value(gm)
 }
 
 @export("hemorush_set_shot")
@@ -1652,8 +1690,7 @@ pub fn load_settings(
     sfx_vol: f32,
     invert_y: u32,
 ) {
-    s.settings.load_validated(sens, fov_deg, music_vol, sfx_vol, invert_y)
-    s.sync_camera_fov()
+    s.load_settings_validated(sens, fov_deg, music_vol, sfx_vol, invert_y)
 }
 
 @export("hemorush_settings_dirty")

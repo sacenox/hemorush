@@ -1,0 +1,171 @@
+namespace hemorush_native
+
+pub struct NativeInput {
+    pub ptr_x: f32
+    pub ptr_y: f32
+    pub captured: bool
+    pub focused: bool
+    pub close_requested: bool
+    pub resized: bool
+    pub fb_width: u32
+    pub fb_height: u32
+    priv held_keys: Vec<u32>
+}
+
+pub fn NativeInput.new(width: u32, height: u32) -> NativeInput {
+    NativeInput {
+        ptr_x: width.to_f32() * 0.5f32
+        ptr_y: height.to_f32() * 0.5f32
+        captured: false
+        focused: true
+        close_requested: false
+        resized: false
+        fb_width: width
+        fb_height: height
+        held_keys: []
+    }
+}
+
+pub fn map_window_key_to_hemorush(keycode: u32) -> u32 {
+    if keycode == gota.window.KEY_UP { hemorush.KEY_CODE_UP }
+    else if keycode == gota.window.KEY_DOWN { hemorush.KEY_CODE_DOWN }
+    else if keycode == gota.window.KEY_LEFT { hemorush.KEY_CODE_LEFT }
+    else if keycode == gota.window.KEY_RIGHT { hemorush.KEY_CODE_RIGHT }
+    else if keycode == gota.window.KEY_RETURN || keycode == 0xff8du32 { hemorush.KEY_CODE_ENTER }
+    else if keycode == gota.window.KEY_ESCAPE { hemorush.KEY_CODE_ESC }
+    else if keycode >= 32u32 && keycode <= 126u32 { keycode }
+    else { 0u32 }
+}
+
+pub fn map_window_mouse_button(button: u32) -> u32 {
+    if button == gota.window.MOUSE_LEFT { 0u32 }
+    else if button == gota.window.MOUSE_MIDDLE { 1u32 }
+    else if button == gota.window.MOUSE_RIGHT { 2u32 }
+    else { button }
+}
+
+priv fn NativeInput.mark_key_down(mut ni: NativeInput, keycode: u32) -> bool {
+    for i in 0u64..ni.held_keys.len() {
+        if ni.held_keys[i] == keycode {
+            return true
+        }
+    }
+    ni.held_keys.push(keycode)
+    false
+}
+
+priv fn NativeInput.mark_key_up(mut ni: NativeInput, keycode: u32) {
+    let i: u64 = 0u64
+    while i < ni.held_keys.len() {
+        if ni.held_keys[i] == keycode {
+            let last = ni.held_keys.len() - 1u64
+            ni.held_keys[i] = ni.held_keys[last]
+            let _ = ni.held_keys.pop() ?? 0u32
+            return
+        }
+        i += 1u64
+    }
+}
+
+pub fn NativeInput.begin_frame(mut ni: NativeInput) {
+    ni.resized = false
+}
+
+pub fn NativeInput.apply_events(
+    mut ni: NativeInput,
+    mut state: hemorush.State,
+    mut win: gota.window.Window,
+    events: [gota.window.Event],
+    allow_capture: bool,
+) needs { std.Unsafe, gota.window.WindowSys } {
+    for i in 0u64..events.len {
+        match events[i] {
+            .CloseRequested => {
+                ni.close_requested = true
+            }
+            .Resize { fb_width, fb_height, .. } => {
+                if fb_width > 0u32 && fb_height > 0u32 {
+                    ni.fb_width = fb_width
+                    ni.fb_height = fb_height
+                    ni.resized = true
+                }
+            }
+            .KeyDown { keycode, mods, .. } => {
+                let is_repeat = ni.mark_key_down(keycode)
+                let has_sys_mod = (mods & (gota.window.MOD_CTRL | gota.window.MOD_ALT | gota.window.MOD_SUPER)) != 0u32
+                if !has_sys_mod {
+                    let scan_mask = gota.native_host.map_keysym_to_mask(keycode)
+                    if scan_mask != 0u32 {
+                        state.on_scancode(scan_mask, true)
+                    }
+                    let hcode = map_window_key_to_hemorush(keycode)
+                    if hcode != 0u32 && !is_repeat {
+                        state.on_key_press(hcode, mods)
+                    }
+                }
+            }
+            .KeyUp { keycode, .. } => {
+                ni.mark_key_up(keycode)
+                let scan_mask = gota.native_host.map_keysym_to_mask(keycode)
+                if scan_mask != 0u32 {
+                    state.on_scancode(scan_mask, false)
+                }
+            }
+            .MouseMove { x, y } => {
+                ni.ptr_x = x
+                ni.ptr_y = y
+                if !ni.captured {
+                    state.on_pointer(1u32, x, y, 0u32, 0.0f32)
+                }
+            }
+            .MouseDelta { dx, dy } => {
+                if ni.captured {
+                    state.on_look(dx, dy)
+                }
+            }
+            .MouseButton { button, down } => {
+                let wb = map_window_mouse_button(button)
+                if down && allow_capture && !ni.captured && state.wants_lock() {
+                    ni.captured = true
+                    win.set_mouse_mode(.Captured)
+                    state.on_pointer_lock(true)
+                }
+                state.on_pointer(if down { 2u32 } else { 3u32 }, ni.ptr_x, ni.ptr_y, wb, 0.0f32)
+            }
+            .MouseWheel { dy, .. } => {
+                state.on_pointer(4u32, ni.ptr_x, ni.ptr_y, 0u32, dy)
+            }
+            .Focus { focused } => {
+                ni.focused = focused
+                if !focused {
+                    ni.held_keys.clear()
+                    state.on_scancode(0xFFFF_FFFFu32, false)
+                    state.on_pointer(3u32, ni.ptr_x, ni.ptr_y, 0u32, 0.0f32)
+                    if ni.captured {
+                        ni.captured = false
+                        win.set_mouse_mode(.Visible)
+                        state.on_pointer_lock(false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn NativeInput.sync_pointer_lock(
+    mut ni: NativeInput,
+    mut state: hemorush.State,
+    mut win: gota.window.Window,
+    allow_capture: bool,
+) needs { std.Unsafe, gota.window.WindowSys } {
+    let want = state.wants_lock()
+    if want && allow_capture && ni.focused && !ni.captured {
+        ni.captured = true
+        win.set_mouse_mode(.Captured)
+        state.on_pointer_lock(true)
+    } else if !want && ni.captured {
+        ni.captured = false
+        win.set_mouse_mode(.Visible)
+        state.on_pointer_lock(false)
+    }
+}

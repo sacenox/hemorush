@@ -6,7 +6,7 @@ Play live: **[https://hemorush.xonecas.io](https://hemorush.xonecas.io)**
 
 ![HEMORUSH aerial duel in Blood Velodrome](assets/gameplay-velodrome.png)
 
-A 120 Hz browser aerial rocket-arena FPS written in Blood (`wasm32`, `446 KB` release binary) on [Gota `v0.7.0`](https://github.com/sacenox/gota). Rocket jump with zero self-damage, air-strafe across open-sky concrete bowls, and land elevation-tiered midair airshots against bots.
+A 120 Hz aerial rocket-arena FPS written in Blood (`445 KB` WebAssembly module and native Linux Wayland/X11/Headless GLES 3.0 binary) on [Gota `v0.8.2`](https://github.com/sacenox/gota). Rocket jump with zero self-damage, air-strafe across open-sky concrete bowls, and land elevation-tiered midair airshots against bots.
 
 ## Gameplay
 
@@ -16,7 +16,7 @@ Landing on an opponent at high downward speed scores a Head Stomp (`-3` penalty 
 
 ## Status & Limitations
 
-Runs in desktop WebGL2 browsers with pointer lock and keyboard/mouse input. Single-player against local bots only; networked multiplayer is not implemented.
+Runs in desktop WebGL2 browsers and natively on Linux (Wayland, X11, and headless GLES 3.0 via EGL, linking only `libc.so.6` and `ld-linux`). Single-player against local bots only; networked multiplayer is not implemented.
 
 ## Controls
 
@@ -34,25 +34,47 @@ Runs in desktop WebGL2 browsers with pointer lock and keyboard/mouse input. Sing
 | Menu: `S` / Click `SETTINGS` | Open Pilot Settings (`SENSITIVITY`, `FOV`, `MUSIC VOL`, `SFX VOL`, `INVERT Y`) |
 | Menu / Pause / Post-match: `Enter` | Launch match, resume, or rematch (`Esc` returns to Arena Select) |
 
-Settings save automatically to `localStorage`. In Pause and Settings screens, use `Up`/`Down` and `Left`/`Right` or drag sliders directly.
+Settings save automatically to `localStorage` on web and `$XDG_STATE_HOME/hemorush/` (`~/.local/state/hemorush/`) on Linux. In Pause and Settings screens, use `Up`/`Down` and `Left`/`Right` or drag sliders directly.
 
 ## Run locally
 
-Building `web/hemorush.wasm` requires the Blood compiler (`blood` with the `wasm32-unknown-unknown` target). Serving locally requires `caddy` or any static file server pointing at `web/`.
+Building requires the Blood compiler (`blood` with the `wasm32-unknown-unknown` target for web). Serving the web build locally requires `caddy` or any static file server pointing at `web/`.
 
-Run headless Blood simulation tests:
+Run Blood simulation and native host tests:
 
 ```sh
-cd game && blood test
+blood test hemorush. && blood test hemorush_native.
 ```
 
-Build the release WebAssembly module (`446 KB`) and start the local server:
+### Web (WASM + WebGL2)
+
+Build the release WebAssembly module (`445 KB`) and start the local server:
 
 ```sh
 ./scripts/build.sh && ./scripts/serve.sh
 ```
 
 Open `http://127.0.0.1:4192` in a WebGL2-capable browser (pass a custom port as `./scripts/serve.sh <port>`).
+
+### Native Linux (Wayland, X11, and Headless GLES 3.0)
+
+Build and launch the native Linux executable (`build/hemorush-native`):
+
+```sh
+./scripts/build-native.sh && ./build/hemorush-native
+```
+
+The native binary runs the pure `game/` simulation directly in-process, loads all 14 GLBs, 4 textures, and 15 SFX WAVs from `web/`, and synthesizes or caches the 174 BPM Drum & Bass loop in `$XDG_CACHE_HOME/hemorush/soundtrack.wav`. Display (`libwayland-client`, `libX11`, `libEGL`, `libGLESv2`) and audio (`libpulse-simple`, `libasound`) libraries load dynamically via `dlopen`.
+
+Useful CLI flags:
+
+```sh
+./build/hemorush-native \
+  --display auto|wayland|x11|headless \
+  --audio auto|pulse|alsa|null \
+  --shot velodrome|spire-pit|amphi-ring|midair-gib|arena-select|telemetry-slip|settings|pause \
+  --width 1920 --height 1080 --frames 180 --no-vsync --dump-png build/frame.png
+```
 
 Optional: re-synthesize the 32-bar 174 BPM Drum & Bass soundtrack (`web/audio/soundtrack.mp3`) from Blood DSP (`tools/music_gen`, requires `ffmpeg`):
 
@@ -63,10 +85,11 @@ Optional: re-synthesize the 32-bar 174 BPM Drum & Bass soundtrack (`web/audio/so
 ## Layout
 
 - `game/`: Pure `caps: []` 120 Hz simulation, physics, BVH arena colliders, bot AI, camera, HUD, and WebAssembly exports in Blood.
+- `native/`: Native Linux host (`hemorush_native`) using `gota` `v0.8.2` Wayland/X11/Headless GLES 3.0, PulseAudio/ALSA audio, custom cel-shading hooks, and XDG persistence.
 - `web/`: Thin WebGL2 and Web Audio shell synced from `sacenox/gota`, exported `.glb` models, UI/VFX textures, and audio assets.
 - `art/`: Baku (Blood) procedural 3D asset pipelines for the arenas, pylons, launcher, rockets, vials, and `R1 // SYRINGE SPRINTER` rig.
-- `tools/`: Blood asset generators for SFX (`sfx_gen`) and the 174 BPM soundtrack (`music_gen`).
-- `scripts/`: Release build (`build.sh`), local server (`serve.sh`), asset builders, and Chromium screenshot capture (`shots.sh`).
+- `tools/`: Blood asset generators for SFX (`sfx_gen`) and the 174 BPM soundtrack (`music_synth`, `music_gen`).
+- `scripts/`: Release builds (`build.sh`, `build-native.sh`), local server (`serve.sh`), asset builders, and Chromium screenshot capture (`shots.sh`).
 
 <details>
 <summary>Pre-production concept plates and art bible</summary>

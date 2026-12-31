@@ -1,0 +1,9 @@
+Workspace {
+    members: [
+        "game"
+        "native"
+        "native/vendor/gota/*"
+        "tools/music_synth"
+        "tools/music_gen"
+    ]
+}
