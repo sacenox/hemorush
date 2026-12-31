@@ -213,6 +213,52 @@ pub fn Window.set_title(mut w: Window, title: str) needs { std.Unsafe, WindowSys
     }
 }
 
+pub fn Window.set_clipboard(mut w: Window, text: str) -> bool needs { std.Unsafe, WindowSys } {
+    match move w.inner {
+        .Headless { state } => {
+            let s = move state
+            let ok = s.set_clipboard(text)
+            w.inner = .Headless { state: move s }
+            ok
+        }
+        .X11 { state } => {
+            let s = move state
+            let ok = s.set_clipboard(text)
+            w.inner = .X11 { state: move s }
+            ok
+        }
+        .Wayland { state } => {
+            let s = move state
+            let ok = s.set_clipboard(text)
+            w.inner = .Wayland { state: move s }
+            ok
+        }
+    }
+}
+
+pub fn Window.get_clipboard(mut w: Window) -> str needs { std.Unsafe, WindowSys } {
+    match move w.inner {
+        .Headless { state } => {
+            let s = move state
+            let txt = s.get_clipboard()
+            w.inner = .Headless { state: move s }
+            txt
+        }
+        .X11 { state } => {
+            let s = move state
+            let txt = s.get_clipboard()
+            w.inner = .X11 { state: move s }
+            txt
+        }
+        .Wayland { state } => {
+            let s = move state
+            let txt = s.get_clipboard()
+            w.inner = .Wayland { state: move s }
+            txt
+        }
+    }
+}
+
 pub fn Window.poll_events(mut w: Window, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {
     match move w.inner {
         .Headless { state } => {

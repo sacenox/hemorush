@@ -1,56 +1,8 @@
 namespace hemorush
 
 priv fn make_test_state() -> State {
-    let s = State {
-        mode: MODE_MENU
-        selected_arena: ARENA_VELODROME
-        built_arena: ARENA_VELODROME
-        game_mode: GAME_DUEL
-        pilot_count: 2
-        bot_skill: SKILL_PRO
-        min_height_idx: MINH_BRONZE
-        shot_preset: 0
-        elapsed: 0.0
-        sim_accum: 0.0
-        match_timer: MATCH_DURATION_SEC
-        width: 1280
-        height: 720
-        rng: 0x1234_5678u32
-        fire_held: false
-        fire_queued: false
-        was_pointer_locked: false
-        bvh_truncated: false
-        vm_recoil: 0.0
-        muzzle_flash_timer: 0.0
-        muzzle_angle: 0.0
-        last_spawn_idx: [0u32, 1u32, 2u32, 3u32]
-        pilots: empty_pilots()
-        bot_brains: [EMPTY_BOT_BRAIN; 4]
-        fps_cam: gota.camera.EMPTY_FPS_CAMERA
-        input: gota.input.EMPTY_INPUT_STATE
-        sfx: gota.audio.EMPTY_SOUND_QUEUE
-        loops: gota.audio.EMPTY_LOOP_BANK
-        settings: DEFAULT_SETTINGS
-        menu_settings_open: false
-        settings_focus: 0
-        active_slider: -1
-        stats: EMPTY_STATS
-        records: EMPTY_RECORDS
-        banner: EMPTY_BANNER
-        killfeed: [EMPTY_KILLFEED; 3]
-        rockets: [DEAD_ROCKET; 24]
-        trails: empty_rocket_trails()
-        vials: [DEAD_VIAL; 16]
-        flashes: [DEAD_FLASH; 12]
-        gibs: [DEAD_GIB; 32]
-        decals: gota.vfx.EMPTY_DECAL_POOL
-        particles: gota.vfx.EMPTY_PARTICLE_POOL
-        bvh_nodes: [gota.physics.EMPTY_BVH_NODE; 2048]
-        bvh_tris: [gota.physics.EMPTY_TRI; 1024]
-        bvh_node_count: 0
-        bvh_tri_count: 0
-    }
-    s.init()
+    let s = State.new()
+    s.rng = 0x1234_5678u32
     s
 }
 
@@ -327,17 +279,17 @@ test "ffa 4p spawns three bots that target score and tie break properly" {
     assert(s.pilots[1].score == 2)
     assert(s.killfeed[0].killer_id == 1)
     assert(s.killfeed[0].victim_id == 2)
-    assert(player_rank(s.pilots, s.pilot_count) == 2)
-    assert(!player_won_match(s.pilots, s.pilot_count, GAME_FFA))
+    assert(player_rank_for(s.pilots, s.pilot_count, 0) == 2)
+    assert(!player_won_match_for(s.pilots, s.pilot_count, GAME_FFA, 0))
 
     s.pilots[0].score = 2
     s.pilots[0].midairs_count = 3
     s.pilots[1].midairs_count = 1
-    assert(player_rank(s.pilots, s.pilot_count) == 1)
-    assert(player_won_match(s.pilots, s.pilot_count, GAME_FFA))
+    assert(player_rank_for(s.pilots, s.pilot_count, 0) == 1)
+    assert(player_won_match_for(s.pilots, s.pilot_count, GAME_FFA, 0))
 
     s.pilots[0].midairs_count = 1
-    assert(!player_won_match(s.pilots, s.pilot_count, GAME_FFA))
+    assert(!player_won_match_for(s.pilots, s.pilot_count, GAME_FFA, 0))
 }
 
 test "head stomp instant gibs victim subtracts 3 and alerts stomped player" {
@@ -897,4 +849,246 @@ test "v0.7.0 world lit viewmodel preserves world point lights and emits audio mu
     let written2 = s.step_frame(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
     assert(written2 > 20)
     assert(cmd[0] == gota.render.CMD_AUDIO_MUTE && cmd[2] == 1)
+}
+
+priv fn pump_mp_peer(
+    mut sim: gota.net.LoopbackNet,
+    slot: u32,
+    mut st: State,
+    mut cmd: [u32],
+    mut data: [f32],
+    mut idx: [u32],
+) {
+    let i = slot.to_u64()
+    sim.peers[i].inbox.copy_into(mut st.net_in)
+    sim.peers[i].inbox.startup_invite = gota.net.EMPTY_BYTES192
+    let _ = st.step_frame(1.0 / 60.0, 1280u32, 720u32, mut cmd, mut data, mut idx)
+    st.net_out.drain_into(mut sim.peers[i].outbox)
+}
+
+test "multiplayer 4p loopback join, arena roster sync, midair gib, overdrive, 10pct drop, standings, and host disconnect" {
+    let cfg = gota.net.LoopbackConfig {
+        latency_ms: 15u32
+        jitter_ms: 6u32
+        drop_pct_x10: 100u16
+        reorder_pct_x10: 80u16
+        seed: 7777u64
+    }
+    let sim = gota.net.LoopbackNet.new(cfg)
+    let s0 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s1 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s2 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s3 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+
+    let p0 = State.new()
+    let p1 = State.new()
+    let p2 = State.new()
+    let p3 = State.new()
+    p0.mp_set_local_name("ALPHA")
+    p1.mp_set_local_name("BRAVO")
+    p2.mp_set_local_name("CHARLIE")
+    p3.mp_set_local_name("DELTA")
+    p0.mp_set_livery(LIVERY_CRIMSON)
+    p1.mp_set_livery(LIVERY_COBALT)
+    p2.mp_set_livery(LIVERY_EMERALD)
+    p3.mp_set_livery(LIVERY_AMBER)
+
+    let cmd = [0u32; 4096]
+    let data = [0.0f32; 32768]
+    let idx = [0u32; 8192]
+
+    p0.rebuild_bvh(ARENA_SPIRE_PIT)
+    p0.mp.bot_backfill = false
+    p0.mp_host_lobby()
+    pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+    sim.step(16u32)
+    pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+
+    assert(p0.net_in.state() is .Hosting)
+    let code = p0.net_in.room_code
+    let url = p0.net_in.invite_url
+    assert(!code.is_empty())
+
+    p1.mp_join_lobby(gota.net.FixedBytes192.from_bytes(code.data, code.len.to_u64()))
+    p2.mp_join_lobby(url)
+    sim.peers[s3.to_u64()].inbox.startup_invite = url
+
+    for _ in 0u32..24u32 {
+        pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut p1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut p2, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s3, mut p3, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    assert(p0.mp_human_count() == 4u32)
+    assert(p1.mp_human_count() == 4u32)
+    assert(p2.mp_human_count() == 4u32)
+    assert(p3.mp_human_count() == 4u32)
+    assert(p1.selected_arena == ARENA_SPIRE_PIT)
+    assert(p2.selected_arena == ARENA_SPIRE_PIT)
+    assert(p3.selected_arena == ARENA_SPIRE_PIT)
+    assert(p0.mp.local_slot == 0u32)
+    assert(p1.mp.local_slot == 1u32)
+    assert(p2.mp.local_slot == 2u32)
+    assert(p3.mp.local_slot == 3u32)
+    assert(p0.mp.slots[1].livery == LIVERY_COBALT)
+    assert(p0.mp.slots[2].livery == LIVERY_EMERALD)
+    assert(p0.mp.slots[3].livery == LIVERY_AMBER)
+
+    p0.mp_start_match()
+    for _ in 0u32..18u32 {
+        pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut p1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut p2, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s3, mut p3, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    assert(p0.mode == MODE_PLAYING)
+    assert(p1.mode == MODE_PLAYING)
+    assert(p2.mode == MODE_PLAYING)
+    assert(p3.mode == MODE_PLAYING)
+    assert(p1.mp.snapshots_rx > 0u32)
+    assert(p2.mp.snapshots_rx > 0u32)
+    assert(p3.mp.snapshots_rx > 0u32)
+    assert(p1.mp.local_ping_ms == 30u16)
+
+    p0.pilots[1].body.pos = gota.math.vec3(0.0, 6.4, 3.8)
+    p0.pilots[1].body.vel = gota.math.vec3(0.0, 3.0, 0.0)
+    p0.pilots[1].body.grounded = 0
+    p0.pilots[1].fire_cooldown = 0.0
+    p0.pilots[2].body.pos = gota.math.vec3(0.14, 6.6, -0.4)
+    p0.pilots[2].body.vel = gota.math.vec3(0.0, 3.2, 0.0)
+    p0.pilots[2].body.grounded = 0
+    p1.fps_cam.yaw = 0.0
+    p1.fps_cam.pitch = 0.0
+    p1.pilots[1].yaw = 0.0
+    p1.pilots[1].pitch = 0.0
+    p1.on_pointer(2u32, 0.0, 0.0, 0u32, 0.0)
+
+    for step_i in 0u32..45u32 {
+        if step_i == 4u32 {
+            p1.on_pointer(3u32, 0.0, 0.0, 0u32, 0.0)
+        }
+        pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut p1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut p2, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s3, mut p3, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    assert(sim.dropped_packets > 0u32)
+    assert(p0.pilots[1].score > 0)
+    assert(p0.pilots[1].midairs_count >= 1u32)
+    assert(p1.pilots[1].score == p0.pilots[1].score)
+    assert(p2.pilots[1].score == p0.pilots[1].score)
+    assert(p3.pilots[1].score == p0.pilots[1].score)
+    assert(p1.killfeed[0].killer_id == 1u32 && p1.killfeed[0].victim_id == 2u32 && p1.killfeed[0].kind != BANNER_NONE)
+    assert(p3.killfeed[0].killer_id == 1u32 && p3.killfeed[0].victim_id == 2u32 && p3.killfeed[0].kind != BANNER_NONE)
+    assert(p1.stats.midairs >= 1u32)
+    assert(p1.banner.kind != BANNER_NONE)
+    assert(p1.decals.alive_count > 0u32)
+    assert(p3.decals.alive_count > 0u32)
+
+    p0.pilots[1].alive = true
+    p0.pilots[1].vials = 4u32
+    p0.vials[0] = VialDrop {
+        active: true
+        pos: p0.pilots[1].body.pos
+        vel: gota.math.ZERO
+        age: 0.0
+        spin: 0.0
+    }
+    for _ in 0u32..14u32 {
+        pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut p1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut p2, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s3, mut p3, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(p0.pilots[1].overdrive_timer > 0.0)
+    assert(p1.pilots[1].overdrive_timer > 0.0)
+    assert(p1.stats.overdrives >= 1u32)
+    assert(p2.pilots[1].overdrive_timer > 0.0)
+
+    p0.match_timer = 0.02
+    for _ in 0u32..14u32 {
+        pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut p1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut p2, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s3, mut p3, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(p0.mode == MODE_POSTMATCH)
+    assert(p1.mode == MODE_POSTMATCH)
+    assert(p2.mode == MODE_POSTMATCH)
+    assert(p3.mode == MODE_POSTMATCH)
+    assert(sorted_standings(p0.pilots, p0.pilot_count)[0] == 1u32)
+    assert(sorted_standings(p3.pilots, p3.pilot_count)[0] == 1u32)
+    assert(player_rank_for(p1.pilots, p1.pilot_count, p1.mp.local_slot) == 1u32)
+
+    p0.mp_leave_lobby()
+    pump_mp_peer(mut sim, s0, mut p0, mut cmd, mut data, mut idx)
+    sim.step(16u32)
+    for _ in 0u32..6u32 {
+        pump_mp_peer(mut sim, s1, mut p1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut p2, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s3, mut p3, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(p1.mp.host_disconnected)
+    assert(p2.mp.host_disconnected)
+    assert(p3.mp.host_disconnected)
+    assert(p1.mode == MODE_LOBBY)
+    assert(p3.mode == MODE_LOBBY)
+    assert(p1.mp_human_count() == 0u32)
+}
+
+test "multiplayer join in progress resync and lobby text input" {
+    let cfg = gota.net.LoopbackConfig {
+        latency_ms: 8u32
+        jitter_ms: 2u32
+        drop_pct_x10: 0u16
+        reorder_pct_x10: 0u16
+        seed: 9001u64
+    }
+    let sim = gota.net.LoopbackNet.new(cfg)
+    let s0 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s1 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+
+    let host = State.new()
+    let late = State.new()
+    let cmd = [0u32; 4096]
+    let data = [0.0f32; 32768]
+    let idx = [0u32; 8192]
+
+    host.mp_set_local_name("HOST")
+    host.mp.bot_backfill = true
+    host.mp_host_lobby()
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+    sim.step(16u32)
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+    host.mp_start_match()
+    host.pilots[0].score = 7
+
+    late.mode = MODE_LOBBY
+    late.code_input.set_focused(true)
+    let code = host.net_in.room_code
+    for i in 0u64..code.len.to_u64() {
+        late.on_key_press(code.data[i].to_u32(), 0u32)
+    }
+    late.on_key_press(KEY_CODE_ENTER, 0u32)
+
+    for _ in 0u32..24u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut late, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    assert(late.mode == MODE_PLAYING)
+    assert(late.mp.local_slot == 1u32)
+    assert(late.pilots[0].score == 7)
+    assert(late.pilot_count == 4u32)
+    assert(late.mp.snapshots_rx > 0u32)
 }

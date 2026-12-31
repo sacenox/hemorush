@@ -33,6 +33,8 @@ pub fn map_window_key_to_hemorush(keycode: u32) -> u32 {
     else if keycode == gota.window.KEY_RIGHT { hemorush.KEY_CODE_RIGHT }
     else if keycode == gota.window.KEY_RETURN || keycode == 0xff8du32 { hemorush.KEY_CODE_ENTER }
     else if keycode == gota.window.KEY_ESCAPE { hemorush.KEY_CODE_ESC }
+    else if keycode == gota.window.KEY_TAB { hemorush.KEY_CODE_TAB }
+    else if keycode == gota.window.KEY_BACKSPACE { hemorush.KEY_CODE_BACKSPACE }
     else if keycode >= 32u32 && keycode <= 126u32 { keycode }
     else { 0u32 }
 }
@@ -92,11 +94,18 @@ pub fn NativeInput.apply_events(
             }
             .KeyDown { keycode, mods, .. } => {
                 let is_repeat = ni.mark_key_down(keycode)
+                let is_ctrl = (mods & gota.window.MOD_CTRL) != 0u32
+                if is_ctrl && !is_repeat && (keycode == 118u32 || keycode == 86u32) && state.mode == hemorush.MODE_LOBBY {
+                    state.net_out.request_clipboard()
+                    continue
+                }
                 let has_sys_mod = (mods & (gota.window.MOD_CTRL | gota.window.MOD_ALT | gota.window.MOD_SUPER)) != 0u32
                 if !has_sys_mod {
-                    let scan_mask = gota.native_host.map_keysym_to_mask(keycode)
-                    if scan_mask != 0u32 {
-                        state.on_scancode(scan_mask, true)
+                    if !(state.mode == hemorush.MODE_LOBBY && state.code_input.focused) {
+                        let scan_mask = gota.native_host.map_keysym_to_mask(keycode)
+                        if scan_mask != 0u32 {
+                            state.on_scancode(scan_mask, true)
+                        }
                     }
                     let hcode = map_window_key_to_hemorush(keycode)
                     if hcode != 0u32 && !is_repeat {

@@ -267,3 +267,29 @@ test "headless gles3 renders hemorush velodrome with custom shaders and all asse
         ctx.gl.check_error("headless_test")?
     }
 }
+
+test "cli parser handles multiplayer host join port name and mp shots" {
+    let args = [
+        "--host",
+        "--join", "GOTA-TEST1234AB",
+        "--port", "19450",
+        "--name", "Alpha",
+        "--mode", "mp",
+        "--shot", "mp-lobby",
+    ]
+    let cfg = try { parse_cli(args)? } catch {
+        _ => {
+            assert(false)
+            return
+        }
+    }
+    assert(cfg.host)
+    assert(cfg.join == "GOTA-TEST1234AB")
+    assert(cfg.bind_port == 19450u16)
+    assert(cfg.player_name == "Alpha")
+    assert(cfg.game_mode == hemorush.GAME_MULTIPLAYER.to_i32())
+    assert(cfg.shot == 9u32)
+    assert(parse_shot_name("mp-hud") == .Some(10u32))
+    assert(map_window_key_to_hemorush(gota.window.KEY_TAB) == hemorush.KEY_CODE_TAB)
+    assert(map_window_key_to_hemorush(gota.window.KEY_BACKSPACE) == hemorush.KEY_CODE_BACKSPACE)
+}

@@ -15,10 +15,18 @@ pub struct HostCli {
     pub vsync: bool = true
     pub show_help: bool = false
     pub asset_dir: str = ""
+    pub host: bool = false
+    pub join: str = ""
+    pub bind_port: u16 = 0u16
+    pub player_name: str = ""
 }
 
 pub fn HostCli.usage(bin_name: str) -> str {
-    "Usage: $bin_name [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--width N] [--height N] [--frames N] [--dump-png PATH] [--assets DIR] [--vsync|--no-vsync]\n"
+    "Usage: $bin_name [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--width N] [--height N] [--frames N] [--dump-png PATH] [--assets DIR] [--vsync|--no-vsync] [--host] [--join CODE] [--port N] [--name NAME]\n"
+}
+
+pub fn HostCli.startup_invite(cli: HostCli) -> str {
+    cli.join.clone()
 }
 
 pub fn HostCli.parse(args: [str]) -> HostCli fails {
@@ -38,6 +46,10 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
     let vsync_set = false
     let show_help = false
     let asset_dir = ""
+    let host = false
+    let join = ""
+    let bind_port: u16 = 0u16
+    let player_name = ""
 
     let i: u64 = 0u64
     while i < args.len {
@@ -74,6 +86,18 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
             vsync = false
             vsync_set = true
             i += 1u64
+        } else if a == "--host" {
+            host = true
+            i += 1u64
+        } else if (a == "--join" || a == "+connect_lobby") && i + 1u64 < args.len {
+            join = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--port" && i + 1u64 < args.len {
+            bind_port = std.num.parse_u16(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--name" && i + 1u64 < args.len {
+            player_name = args[i + 1u64].clone()
+            i += 2u64
         } else {
             fail HostUtilError { message: "Unknown or incomplete argument '$a'. Pass --help for usage." }
         }
@@ -93,6 +117,10 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
         vsync
         show_help
         asset_dir: move asset_dir
+        host
+        join: move join
+        bind_port
+        player_name: move player_name
     }
 }
 

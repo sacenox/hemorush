@@ -400,7 +400,8 @@ priv fn emit_viewmodel(
     mut data: [f32],
     mut idx: [u32],
 ) {
-    let player = s.pilots[0]
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot.to_u64() } else { 0u64 }
+    let player = s.pilots[lslot]
     if !player.alive { return }
     w.emit_clear_depth(mut cmd)
     let od = player.overdrive_timer > 0.0
@@ -475,7 +476,13 @@ priv fn emit_viewmodel(
     }
 }
 
-priv fn bot_accent_tint(pid: u32) -> (f32, f32, f32) {
+priv fn pilot_accent_tint(s: State, pid: u32) -> (f32, f32, f32) {
+    if s.is_mp_session() && pid < 4 {
+        let sl = s.mp.slots[pid.to_u64()]
+        if sl.occupied {
+            return livery_model_tint(sl.livery)
+        }
+    }
     if pid == 2 {
         (0.91, 0.95, 1.0)
     } else if pid == 3 {
@@ -494,10 +501,12 @@ pub fn emit_world_scene(
     mut data: [f32],
     mut idx: [u32],
 ) {
-    if s.mode == MODE_MENU {
+    if s.mode == MODE_MENU || s.mode == MODE_LOBBY {
         w.emit_clear(mut cmd, mut data, 0.925, 0.910, 0.875, 1.0)
         return
     }
+
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot } else { 0u32 }
 
     let aspect = if height > 0 { width.to_f32() / height.to_f32() } else { 16.0 / 9.0 }
     let sun_dir = gota.math.vec3(-0.46, 0.78, -0.42).normalize()
@@ -526,7 +535,8 @@ pub fn emit_world_scene(
     w.emit_shadow_pass(mut cmd, mut data, shadow_vp, 0.0014, 0.94)
     emit_arena_architecture(s.selected_arena, mut w, mut cmd, mut data)
     let pc = if s.pilot_count > 4 { 4u32 } else { s.pilot_count }
-    for pid in 1u32..pc {
+    for pid in 0u32..pc {
+        if pid == lslot { continue }
         let p = s.pilots[pid.to_u64()]
         if !p.alive { continue }
         let feet = p.feet()
@@ -586,7 +596,7 @@ pub fn emit_world_scene(
     }
     if s.muzzle_flash_timer > 0.0 && lc < gota.render.MAX_POINT_LIGHTS {
         let k = gota.math.clampf(s.muzzle_flash_timer / 0.11, 0.0, 1.0)
-        let od = s.pilots[0].overdrive_timer > 0.0
+        let od = s.pilots[lslot.to_u64()].overdrive_timer > 0.0
         pt_lights[lc.to_u64()] = gota.render.PointLight {
             pos: cam_pose.position.add(cam_pose.forward.scale(1.1))
             radius: 10.0
@@ -615,13 +625,14 @@ pub fn emit_world_scene(
 
     emit_arena_architecture(s.selected_arena, mut w, mut cmd, mut data)
 
-    for pid in 1u32..pc {
+    for pid in 0u32..pc {
+        if pid == lslot { continue }
         let p = s.pilots[pid.to_u64()]
         if !p.alive { continue }
         let feet = p.feet()
         let bones = eval_sprinter_bones(p, s.elapsed)
         let bot_model = gota.math.mat4_trs(feet, -p.yaw, gota.math.ONE)
-        let (tr, tg, tb) = bot_accent_tint(pid)
+        let (tr, tg, tb) = pilot_accent_tint(s, pid)
         let od_flag: f32 = if p.overdrive_timer > 0.0 { 1.0 } else { 0.0 }
         w.emit_draw_skinned_asset(
             mut cmd, mut data, ASSET_SPRINTER, 0xFFFF_FFFFu32, 0, bot_model,

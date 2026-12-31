@@ -180,6 +180,8 @@ const SHOT_IDS = {
   'telemetry-slip': 6,
   settings: 7,
   pause: 8,
+  'mp-lobby': 9,
+  'mp-hud': 10,
 };
 
 function sanitizeInt(val, maxVal) {
@@ -270,7 +272,7 @@ function parseQueryParams() {
       shotId = SHOT_IDS[shotRaw];
     } else {
       const n = Number(shotRaw);
-      if (Number.isInteger(n) && n > 0 && n <= 8) shotId = n;
+      if (Number.isInteger(n) && n > 0 && n <= 10) shotId = n;
     }
   }
   const arenaRaw = params.get('arena');
@@ -283,7 +285,45 @@ function parseQueryParams() {
   let gameMode = -1;
   if (modeRaw === 'ffa') gameMode = 1;
   else if (modeRaw === 'duel') gameMode = 0;
-  return { shotId, arenaId, gameMode };
+  else if (modeRaw === 'mp' || modeRaw === 'multiplayer') gameMode = 2;
+  const signalUrl = (params.get('signal') || '').trim();
+  const relayUrl = (params.get('relay') || '').trim();
+  const playerName = (params.get('name') || '').trim();
+  return { shotId, arenaId, gameMode, signalUrl, relayUrl, playerName };
+}
+
+function buildNetConfig() {
+  const { signalUrl, relayUrl } = parseQueryParams();
+  if (signalUrl) {
+    return {
+      mode: 'webrtc',
+      signalingUrl: signalUrl,
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      channelPrefix: 'hemorush-room-',
+    };
+  }
+  if (relayUrl) {
+    return {
+      mode: 'ws',
+      relayUrl,
+      channelPrefix: 'hemorush-room-',
+    };
+  }
+  return {
+    mode: 'broadcast',
+    channelPrefix: 'hemorush-room-',
+  };
+}
+
+function passUtf8ToWasm(blood, statePtr, fn, text, maxLen) {
+  if (typeof fn !== 'function' || !text) return;
+  const bytes = new TextEncoder().encode(text.slice(0, maxLen));
+  if (bytes.length === 0) return;
+  const ptr = blood.blood_alloc(bytes.length, 1) >>> 0;
+  if (!ptr) return;
+  new Uint8Array(blood.memory.buffer, ptr, bytes.length).set(bytes);
+  fn(statePtr, ptr, bytes.length);
+  blood.blood_free?.(ptr);
 }
 
 bootGame({
@@ -296,9 +336,13 @@ bootGame({
   audioOptions: { masterGain: 0.72, debounceMs: 6 },
   shaders: { glbCustomFs: GLB_CUSTOM_FS, worldCustomFs: WORLD_CUSTOM_FS },
   pointerLock: true,
+  net: buildNetConfig(),
   persistence,
   onInit({ blood, statePtr }) {
-    const { shotId, arenaId, gameMode } = parseQueryParams();
+    const { shotId, arenaId, gameMode, playerName } = parseQueryParams();
+    if (playerName) {
+      passUtf8ToWasm(blood, statePtr, blood.hemorush_set_callsign, playerName, 24);
+    }
     if (arenaId >= 0 && typeof blood.hemorush_set_arena === 'function') {
       blood.hemorush_set_arena(statePtr, arenaId >>> 0);
     }
@@ -308,6 +352,15 @@ bootGame({
     if (shotId > 0 && typeof blood.hemorush_set_shot === 'function') {
       blood.hemorush_set_shot(statePtr, shotId >>> 0);
     }
+    window.addEventListener('paste', e => {
+      if (typeof blood.hemorush_get_mode === 'function' && blood.hemorush_get_mode(statePtr) === 4) {
+        const txt = (e.clipboardData?.getData('text') || '').trim();
+        if (txt) {
+          e.preventDefault();
+          passUtf8ToWasm(blood, statePtr, blood.hemorush_paste_code, txt, 64);
+        }
+      }
+    });
   },
   debugHooks({ blood, statePtr }) {
     return {
@@ -324,10 +377,19 @@ bootGame({
         }
       },
       setGameMode(gm) {
-        const val = gm === 'ffa' || gm === 1 ? 1 : 0;
+        const val = gm === 'mp' || gm === 'multiplayer' || gm === 2 ? 2 : (gm === 'ffa' || gm === 1 ? 1 : 0);
         if (typeof blood.hemorush_set_game_mode === 'function') {
           blood.hemorush_set_game_mode(statePtr, val >>> 0);
         }
+      },
+      mpHost() {
+        blood.hemorush_mp_host?.(statePtr);
+      },
+      mpStart() {
+        blood.hemorush_mp_start?.(statePtr);
+      },
+      pasteCode(code) {
+        passUtf8ToWasm(blood, statePtr, blood.hemorush_paste_code, String(code || ''), 64);
       },
       setSettings(opts = {}) {
         if (typeof blood.hemorush_load_settings !== 'function') return;
@@ -353,6 +415,9 @@ bootGame({
           musicVol: blood.hemorush_get_music_vol ? blood.hemorush_get_music_vol(statePtr) : 0.55,
           sfxVol: blood.hemorush_get_sfx_vol ? blood.hemorush_get_sfx_vol(statePtr) : 1.0,
           invertY: blood.hemorush_get_invert_y ? blood.hemorush_get_invert_y(statePtr) !== 0 : false,
+          isMp: blood.hemorush_is_mp ? blood.hemorush_is_mp(statePtr) !== 0 : false,
+          mpHumans: blood.hemorush_get_mp_humans ? blood.hemorush_get_mp_humans(statePtr) : 0,
+          pingMs: blood.hemorush_get_ping_ms ? blood.hemorush_get_ping_ms(statePtr) : 0,
         };
       },
     };

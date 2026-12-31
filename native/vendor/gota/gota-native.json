@@ -1,6 +1,6 @@
 {
-  "version": "v0.8.4",
-  "commit": "b4591dcecc65a83c9e7fb2eb2909a69490672779",
+  "version": "v0.9.0",
+  "commit": "4a12fbc5271abe62aac51871924f6e0ff76cee4e",
   "packages": [
     "window",
     "gl",

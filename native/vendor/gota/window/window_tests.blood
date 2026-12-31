@@ -89,6 +89,9 @@ test "headless window lifecycle, mouse mode, resize, and event queue" {
         win.set_cursor_shape(.Default)
         assert win.cursor_shape() == .Default
         win.set_title("Updated")
+        assert win.get_clipboard() == ""
+        assert win.set_clipboard("GOTA-4821")
+        assert win.get_clipboard() == "GOTA-4821"
 
         win.inject_headless_event(Event.Resize { width: 800, height: 600, fb_width: 1600, fb_height: 1200, scale: 2.0f32 })
         win.inject_headless_event(Event.KeyDown { scancode: 1, keycode: KEY_ESCAPE, mods: 0 })

@@ -164,7 +164,7 @@ pub fn compute_menu_layout(wf: f32, hf: f32) -> MenuLayout {
     let p1_x = x0
     let p1_w = card_w
     let p1_pill_x0 = p1_x + pill_inset
-    let p1_pill_w = (p1_w - pill_inset * 2.0 - pill_gap) * 0.5
+    let p1_pill_w = (p1_w - pill_inset * 2.0 - pill_gap * 2.0) / 3.0
     let p1_pill_step = p1_pill_w + pill_gap
 
     let p2_x = x0 + card_w + card_gap
@@ -645,16 +645,213 @@ priv fn emit_settings_panel(
     }
 }
 
-priv fn format_killfeed_line(kf: KillFeedEntry) -> TextBuf {
+@repr(C)
+pub struct LobbyLayout {
+    pub sc: f32
+    pub x0: f32
+    pub y0: f32
+    pub cw: f32
+    pub right_rail: f32
+    pub header_cy: f32
+    pub div_y: f32
+    pub badge_y: f32
+    pub badge_h: f32
+    pub sub_cy: f32
+    pub back_x: f32
+    pub back_y: f32
+    pub back_w: f32
+    pub back_h: f32
+    pub chev_cx0: f32
+    pub chev_step: f32
+    pub body_y: f32
+    pub body_h: f32
+    pub left_x: f32
+    pub left_w: f32
+    pub right_x: f32
+    pub right_w: f32
+    pub lx: f32
+    pub lw: f32
+    pub arena_y: f32
+    pub arena_h: f32
+    pub arena_px0: f32
+    pub arena_pw: f32
+    pub arena_pstep: f32
+    pub room_y: f32
+    pub room_h: f32
+    pub host_btn_x: f32
+    pub host_btn_y: f32
+    pub host_btn_w: f32
+    pub host_btn_h: f32
+    pub copy_btn_x: f32
+    pub copy_btn_w: f32
+    pub leave_btn_x: f32
+    pub leave_btn_w: f32
+    pub join_y: f32
+    pub input_y: f32
+    pub input_h: f32
+    pub input_w: f32
+    pub paste_x: f32
+    pub paste_w: f32
+    pub connect_x: f32
+    pub connect_w: f32
+    pub liv_y: f32
+    pub liv_h: f32
+    pub liv_x0: f32
+    pub liv_w: f32
+    pub liv_step: f32
+    pub bf_y: f32
+    pub bf_h: f32
+    pub bf_x: f32
+    pub bf_w: f32
+    pub mh_x: f32
+    pub mh_w: f32
+    pub start_y: f32
+    pub start_h: f32
+    pub slot_x: f32
+    pub slot_w: f32
+    pub slot_y0: f32
+    pub slot_h: f32
+    pub slot_gap: f32
+    pub toast_y: f32
+    pub toast_h: f32
+}
+
+pub fn compute_lobby_layout(wf: f32, hf: f32) -> LobbyLayout {
+    let sc = hud_scale(wf, hf)
+    let m = 42.0 * sc
+    let cw = gota.math.minf(wf - m * 2.0, 1196.0 * sc)
+    let x0 = (wf - cw) * 0.5
+    let right_rail = x0 + cw
+    let total_h = 604.0 * sc
+    let y0 = gota.math.maxf(24.0 * sc, (hf - total_h) * 0.5)
+    let header_cy = y0 + 20.0 * sc
+    let div_y = y0 + 48.0 * sc
+    let badge_y = y0 + 72.0 * sc
+    let badge_h = 30.0 * sc
+    let sub_cy = badge_y + badge_h * 0.5
+
+    let chev_half_w = 7.60 * sc
+    let chev_step = 22.0 * sc
+    let chev_cx3 = right_rail - chev_half_w
+    let chev_cx0 = chev_cx3 - 3.0 * chev_step
+    let chev_left = chev_cx0 - chev_half_w
+    let back_w = 156.0 * sc
+    let back_h = 34.0 * sc
+    let back_x = chev_left - 14.0 * sc - back_w
+    let back_y = header_cy - back_h * 0.5
+
+    let body_y = badge_y + badge_h + 18.0 * sc
+    let body_h = 408.0 * sc
+    let col_gap = 24.0 * sc
+    let left_x = x0
+    let left_w = (cw - col_gap) * 0.5
+    let right_x = left_x + left_w + col_gap
+    let right_w = cw - left_w - col_gap
+
+    let pad = 20.0 * sc
+    let lx = left_x + pad
+    let lw = left_w - pad * 2.0
+
+    let arena_y = body_y + 18.0 * sc
+    let arena_h = 40.0 * sc
+    let arena_px0 = lx + 74.0 * sc
+    let arena_gap = 6.0 * sc
+    let arena_pw = (lx + lw - arena_px0 - arena_gap * 2.0) / 3.0
+    let arena_pstep = arena_pw + arena_gap
+
+    let room_y = arena_y + arena_h + 12.0 * sc
+    let room_h = 74.0 * sc
+    let host_btn_w = 186.0 * sc
+    let host_btn_h = 46.0 * sc
+    let host_btn_x = lx + lw - 14.0 * sc - host_btn_w
+    let host_btn_y = room_y + (room_h - host_btn_h) * 0.5
+    let leave_btn_w = 88.0 * sc
+    let leave_btn_x = lx + lw - 14.0 * sc - leave_btn_w
+    let copy_btn_w = 148.0 * sc
+    let copy_btn_x = leave_btn_x - 8.0 * sc - copy_btn_w
+
+    let join_y = room_y + room_h + 14.0 * sc
+    let input_y = join_y + 24.0 * sc
+    let input_h = 42.0 * sc
+    let paste_w = 78.0 * sc
+    let connect_w = 112.0 * sc
+    let input_w = lw - paste_w - connect_w - 16.0 * sc
+    let paste_x = lx + input_w + 8.0 * sc
+    let connect_x = paste_x + paste_w + 8.0 * sc
+
+    let liv_y = input_y + input_h + 16.0 * sc
+    let liv_h = 34.0 * sc
+    let liv_x0 = lx + 74.0 * sc
+    let liv_gap = 6.0 * sc
+    let liv_w = (lx + lw - liv_x0 - liv_gap * 3.0) / 4.0
+    let liv_step = liv_w + liv_gap
+
+    let bf_y = liv_y + liv_h + 10.0 * sc
+    let bf_h = 34.0 * sc
+    let bf_x = lx + 124.0 * sc
+    let bf_w = 146.0 * sc
+    let mh_w = 160.0 * sc
+    let mh_x = lx + lw - mh_w
+
+    let start_h = 50.0 * sc
+    let start_y = body_y + body_h - 16.0 * sc - start_h
+
+    let slot_x = right_x + pad
+    let slot_w = right_w - pad * 2.0
+    let slot_y0 = body_y + 64.0 * sc
+    let slot_h = 74.0 * sc
+    let slot_gap = 10.0 * sc
+
+    let toast_y = body_y + body_h + 16.0 * sc
+    let toast_h = 44.0 * sc
+
+    LobbyLayout {
+        sc, x0, y0, cw, right_rail, header_cy, div_y, badge_y, badge_h, sub_cy,
+        back_x, back_y, back_w, back_h, chev_cx0, chev_step,
+        body_y, body_h, left_x, left_w, right_x, right_w, lx, lw,
+        arena_y, arena_h, arena_px0, arena_pw, arena_pstep,
+        room_y, room_h, host_btn_x, host_btn_y, host_btn_w, host_btn_h,
+        copy_btn_x, copy_btn_w, leave_btn_x, leave_btn_w,
+        join_y, input_y, input_h, input_w, paste_x, paste_w, connect_x, connect_w,
+        liv_y, liv_h, liv_x0, liv_w, liv_step,
+        bf_y, bf_h, bf_x, bf_w, mh_x, mh_w,
+        start_y, start_h,
+        slot_x, slot_w, slot_y0, slot_h, slot_gap,
+        toast_y, toast_h,
+    }
+}
+
+priv fn push_pilot_callsign(s: State, pid: u32, mut tb: TextBuf) {
+    if s.is_mp_session() && pid < 4u32 {
+        let sl = s.mp.slots[pid.to_u64()]
+        if sl.occupied {
+            if !sl.callsign.is_empty() {
+                let n = if sl.callsign.len > 12u32 { 12u64 } else { sl.callsign.len.to_u64() }
+                for i in 0u64..n {
+                    tb.push_byte(sl.callsign.data[i])
+                }
+            } else {
+                tb.push_str(default_callsign_for_slot(pid))
+            }
+            return
+        }
+        tb.push_str("BOT-")
+        tb.push_i32((pid + 1u32).to_i32())
+        return
+    }
+    tb.push_str(pilot_name(pid))
+}
+
+priv fn format_killfeed_line(s: State, kf: KillFeedEntry) -> TextBuf {
     let tb = TextBuf.new()
     if kf.kind == BANNER_BRONZE { tb.push_str("[BRONZE +1] ") }
     else if kf.kind == BANNER_SILVER { tb.push_str("[SILVER +2] ") }
     else if kf.kind == BANNER_GOLD { tb.push_str("[GOLD +4] ") }
     else if kf.kind == BANNER_PLATINUM { tb.push_str("[PLAT +8] ") }
     else if kf.kind == BANNER_STOMP { tb.push_str("[STOMP -3] ") }
-    tb.push_str(pilot_name(kf.killer_id))
+    push_pilot_callsign(s, kf.killer_id, mut tb)
     tb.push_str(" -> ")
-    tb.push_str(pilot_name(kf.victim_id))
+    push_pilot_callsign(s, kf.victim_id, mut tb)
     if kf.kind != BANNER_STOMP && kf.height_u > 0 {
         tb.push_str(" [")
         tb.push_i32(kf.height_u)
@@ -695,7 +892,9 @@ priv fn emit_gameplay_hud(
 ) {
     let sc = hud_scale(wf, hf)
     let pad = 20.0 * sc
-    let player = s.pilots[0]
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot } else { 0u32 }
+    let player = s.pilots[lslot.to_u64()]
+    let is_mp = s.is_mp_session()
 
     let clk_w = 176.0 * sc
     let clk_h = 56.0 * sc
@@ -721,7 +920,7 @@ priv fn emit_gameplay_hud(
     bq += w.push_solid_quad(mut data, dot_x, tile_cy - 6.0 * sc - dot_sz * 0.5, dot_sz, dot_sz, 0.925, 0.910, 0.875, 1.0)
     bq += w.push_solid_quad(mut data, dot_x, tile_cy + 6.0 * sc - dot_sz * 0.5, dot_sz, dot_sz, 0.925, 0.910, 0.875, 1.0)
 
-    let is_ffa = s.game_mode == GAME_FFA
+    let is_ffa = s.game_mode == GAME_FFA || is_mp
     let sb_w = if is_ffa { 216.0 * sc } else { 166.0 * sc }
     let sb_h = 56.0 * sc
     let sb_x = wf - pad - sb_w
@@ -785,6 +984,16 @@ priv fn emit_gameplay_hud(
         0.07, 0.08, 0.09, 0.92,
     )
 
+    let mp_box_x = clk_x + clk_w + 12.0 * sc
+    let mp_box_y = clk_y
+    let mp_box_w = 174.0 * sc
+    let mp_box_h = clk_h
+    if is_mp {
+        bq += w.push_solid_quad(mut data, mp_box_x + 4.0 * sc, mp_box_y + 4.0 * sc, mp_box_w, mp_box_h, 0.07, 0.08, 0.09, 0.40)
+        bq += push_bordered_box(mut w, mut data, mp_box_x, mp_box_y, mp_box_w, mp_box_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.07, 0.08, 0.09, 0.94)
+        bq += w.push_solid_quad(mut data, mp_box_x + 3.0 * sc, mp_box_y + 3.0 * sc, 5.0 * sc, mp_box_h - 6.0 * sc, 0.863, 0.110, 0.102, 1.0)
+    }
+
     let kf_gap = 8.0 * sc
     let kf_y = sb_y + sb_h + kf_gap
     let kf_h = 26.0 * sc
@@ -794,7 +1003,7 @@ priv fn emit_gameplay_hud(
     for i in 0u64..MAX_KILLFEED {
         let kf = s.killfeed[i]
         if kf.kind == BANNER_NONE || kf.timer <= 0.0 { continue }
-        let line = format_killfeed_line(kf)
+        let line = format_killfeed_line(s, kf)
         let tw = gota.font.text_width_bytes(FONT_ATLAS, line.bytes, line.len, kf_font)
         let kw = kf_acc_w + kf_pad_x * 2.0 + tw
         let kx = sb_x + sb_w - kw
@@ -812,13 +1021,39 @@ priv fn emit_gameplay_hud(
     for i in 0u64..MAX_KILLFEED {
         let kf = s.killfeed[i]
         if kf.kind == BANNER_NONE || kf.timer <= 0.0 { continue }
-        let line = format_killfeed_line(kf)
+        let line = format_killfeed_line(s, kf)
         let ky = kf_y + i.to_f32() * (kf_h + kf_gap)
         let a = gota.math.clampf(kf.timer * 1.5, 0.0, 1.0)
         draw_buf_right_vcenter(
             mut w, mut cmd, mut data, line,
             sb_x + sb_w - kf_pad_x, ky + kf_h * 0.5,
             gota.font.TextStyle.plain(kf_font, 0.94, 0.93, 0.90, a),
+        )
+    }
+
+    if is_mp {
+        let mp_l1 = TextBuf.new()
+        let humans = s.mp_human_count()
+        mp_l1.push_i32(humans.to_i32())
+        mp_l1.push_str("/4P ")
+        if s.is_mp_host() { mp_l1.push_str("HOST") } else { mp_l1.push_str("ONLINE") }
+        let mp_l2 = TextBuf.new()
+        mp_l2.push_str("PING ")
+        mp_l2.push_i32(s.mp.local_ping_ms.to_i32())
+        mp_l2.push_str(" MS")
+        let mp_tx = mp_box_x + 16.0 * sc
+        draw_buf_left_vcenter(
+            mut w, mut cmd, mut data, mp_l1,
+            mp_tx, mp_box_y + 18.0 * sc,
+            gota.font.TextStyle.plain(14.5 * sc, 0.95, 0.94, 0.91, 1.0),
+        )
+        let ping_col_g: f32 = if s.mp.local_ping_ms <= 60u16 { 0.88 } else if s.mp.local_ping_ms <= 120u16 { 0.72 } else { 0.30 }
+        let ping_col_b: f32 = if s.mp.local_ping_ms <= 60u16 { 1.0 } else { 0.25 }
+        let ping_col_r: f32 = if s.mp.local_ping_ms <= 60u16 { 0.22 } else { 0.98 }
+        draw_buf_left_vcenter(
+            mut w, mut cmd, mut data, mp_l2,
+            mp_tx, mp_box_y + 39.0 * sc,
+            gota.font.TextStyle.plain(14.0 * sc, ping_col_r, ping_col_g, ping_col_b, 1.0),
         )
     }
 
@@ -835,9 +1070,9 @@ priv fn emit_gameplay_hud(
 
     let sb_tb = TextBuf.new()
     if is_ffa {
-        let rk = player_rank(s.pilots, s.pilot_count)
+        let rk = player_rank_for(s.pilots, s.pilot_count, lslot)
         let order = sorted_standings(s.pilots, s.pilot_count)
-        let top_rival_score = if order[0] == 0 { s.pilots[order[1].to_u64()].score } else { s.pilots[order[0].to_u64()].score }
+        let top_rival_score = if order[0] == lslot { s.pilots[order[1].to_u64()].score } else { s.pilots[order[0].to_u64()].score }
         sb_tb.push_str("#")
         sb_tb.push_i32(rk.to_i32())
         sb_tb.push_str("  ")
@@ -945,6 +1180,22 @@ priv fn emit_gameplay_hud(
         let lbl = "[M] MUTED"
         let bw = gota.font.text_width_str(FONT_ATLAS, lbl, 13.0 * sc) + 24.0 * sc
         emit_mute_badge_at(wf * 0.5 - bw * 0.5, pad, 26.0 * sc, sc, mut w, mut cmd, mut data)
+    }
+
+    if s.mp.toast_timer > 0.0 && !s.mp.toast_text.is_empty() {
+        let ta = gota.math.clampf(s.mp.toast_timer * 2.0, 0.0, 1.0)
+        let tf = 13.5 * sc
+        let ttb = TextBuf.new()
+        let tn = if s.mp.toast_text.len > 60u32 { 60u64 } else { s.mp.toast_text.len.to_u64() }
+        for i in 0u64..tn { ttb.push_byte(s.mp.toast_text.data[i]) }
+        let tw = gota.font.text_width_bytes(FONT_ATLAS, ttb.bytes, ttb.len, tf) + 34.0 * sc
+        let th = 28.0 * sc
+        let tx = wf * 0.5 - tw * 0.5
+        let ty_t = if s.sfx.muted { pad + 34.0 * sc } else { pad }
+        let toff = w.data_len.to_u32()
+        let tq = push_bordered_box(mut w, mut data, tx, ty_t, tw, th, 2.0 * sc, 0.863, 0.110, 0.102, 0.07, 0.08, 0.09, 0.94 * ta)
+        w.emit_ui_quads(mut cmd, TEX_FONT, tq, toff)
+        draw_buf_center_in_rect(mut w, mut cmd, mut data, ttb, tx, ty_t, tw, th, gota.font.TextStyle.plain(tf, 0.95, 0.94, 0.91, ta))
     }
 
     if s.banner.kind != BANNER_NONE && s.banner.timer > 0.0 {
@@ -1126,7 +1377,8 @@ priv fn emit_arena_select(
     }
 
     q += push_bordered_box(mut w, mut data, ml.p1_x, ml.bar_y, ml.p1_w, ml.bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
-    let m_hl_x = ml.p1_pill_x0 + (if s.game_mode == GAME_FFA { ml.p1_pill_step } else { 0.0 })
+    let m_idx: f32 = if s.game_mode == GAME_MULTIPLAYER { 2.0 } else if s.game_mode == GAME_FFA { 1.0 } else { 0.0 }
+    let m_hl_x = ml.p1_pill_x0 + m_idx * ml.p1_pill_step
     q += w.push_solid_quad(mut data, m_hl_x, ml.bar_pill_y, ml.p1_pill_w, ml.bar_pill_h, 0.863, 0.110, 0.102, 1.0)
 
     q += push_bordered_box(mut w, mut data, ml.p2_x, ml.bar_y, ml.p2_w, ml.bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
@@ -1238,17 +1490,23 @@ priv fn emit_arena_select(
 
     let bar_cy = ml.bar_y + ml.bar_h * 0.5
     let duel_st = if s.game_mode == GAME_DUEL {
-        gota.font.TextStyle.plain(15.5 * sc, 0.96, 0.95, 0.93, 1.0)
+        gota.font.TextStyle.plain(13.5 * sc, 0.96, 0.95, 0.93, 1.0)
     } else {
-        gota.font.TextStyle.plain(15.5 * sc, 0.16, 0.18, 0.20, 1.0)
+        gota.font.TextStyle.plain(13.5 * sc, 0.16, 0.18, 0.20, 1.0)
     }
     let ffa_st = if s.game_mode == GAME_FFA {
-        gota.font.TextStyle.plain(15.5 * sc, 0.96, 0.95, 0.93, 1.0)
+        gota.font.TextStyle.plain(13.5 * sc, 0.96, 0.95, 0.93, 1.0)
     } else {
-        gota.font.TextStyle.plain(15.5 * sc, 0.16, 0.18, 0.20, 1.0)
+        gota.font.TextStyle.plain(13.5 * sc, 0.16, 0.18, 0.20, 1.0)
+    }
+    let mp_st = if s.game_mode == GAME_MULTIPLAYER {
+        gota.font.TextStyle.plain(13.0 * sc, 0.96, 0.95, 0.93, 1.0)
+    } else {
+        gota.font.TextStyle.plain(13.0 * sc, 0.16, 0.18, 0.20, 1.0)
     }
     draw_text_center_in_rect(mut w, mut cmd, mut data, "DUEL 1v1", ml.p1_pill_x0, ml.bar_pill_y, ml.p1_pill_w, ml.bar_pill_h, duel_st)
     draw_text_center_in_rect(mut w, mut cmd, mut data, "FFA 4P", ml.p1_pill_x0 + ml.p1_pill_step, ml.bar_pill_y, ml.p1_pill_w, ml.bar_pill_h, ffa_st)
+    draw_text_center_in_rect(mut w, mut cmd, mut data, "MULTIPLAYER", ml.p1_pill_x0 + ml.p1_pill_step * 2.0, ml.bar_pill_y, ml.p1_pill_w, ml.bar_pill_h, mp_st)
 
     draw_text_vcenter(mut w, mut cmd, mut data, "BOT:", ml.p2_x + 14.0 * sc, bar_cy, gota.font.TextStyle.plain(15.0 * sc, 0.07, 0.08, 0.09, 1.0))
     let sk_names = ["ROOKIE", "PRO", "ACE"]
@@ -1274,7 +1532,13 @@ priv fn emit_arena_select(
         draw_text_center_in_rect(mut w, mut cmd, mut data, mh_names[i], ml.mh_x0 + i.to_f32() * ml.mh_step, ml.bar_pill_y, ml.mh_pill_w, ml.bar_pill_h, st)
     }
 
-    let cta_lbl = if s.game_mode == GAME_FFA { "[ENTER]  LAUNCH FFA 4P" } else { "[ENTER]  LAUNCH DUEL" }
+    let cta_lbl = if s.game_mode == GAME_MULTIPLAYER {
+        "[ENTER]  MULTIPLAYER LOBBY"
+    } else if s.game_mode == GAME_FFA {
+        "[ENTER]  LAUNCH FFA 4P"
+    } else {
+        "[ENTER]  LAUNCH DUEL"
+    }
     draw_text_center_in_rect(
         mut w, mut cmd, mut data, cta_lbl,
         ml.cta_x, ml.cta_y, ml.cta_w, ml.cta_h,
@@ -1293,6 +1557,405 @@ priv fn emit_arena_select(
     }
 }
 
+priv fn swiss_input_theme(sc: f32) -> gota.ui.UiTheme {
+    let t = gota.ui.DEFAULT_UI_THEME
+    t.panel_bg = gota.ui.rgba(0.965, 0.955, 0.935, 1.0)
+    t.button_idle = gota.ui.rgba(0.97, 0.96, 0.94, 1.0)
+    t.button_hover = gota.ui.rgba(1.0, 0.995, 0.985, 1.0)
+    t.button_active = gota.ui.rgba(0.863, 0.110, 0.102, 1.0)
+    t.track_bg = gota.ui.rgba(0.945, 0.933, 0.905, 1.0)
+    t.border = gota.ui.rgba(0.07, 0.08, 0.09, 1.0)
+    t.accent = gota.ui.rgba(0.863, 0.110, 0.102, 1.0)
+    t.text = gota.ui.rgba(0.07, 0.08, 0.09, 1.0)
+    t.text_muted = gota.ui.rgba(0.42, 0.44, 0.47, 1.0)
+    t.border_px = 2.5 * sc
+    t
+}
+
+priv fn emit_mp_lobby(
+    mut s: State,
+    wf: f32,
+    hf: f32,
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+) {
+    let ll = compute_lobby_layout(wf, hf)
+    let sc = ll.sc
+    let sub_txt = "02 // MULTIPLAYER LOBBY"
+    let sub_sz = 16.5 * sc
+    let sub_badge_w = gota.font.text_width_str(FONT_ATLAS, sub_txt, sub_sz) + 24.0 * sc
+    let is_session = s.is_mp_session()
+    let is_host = s.is_mp_host()
+    let is_joining = !s.mp.demo_override && (s.net_in.state() is .Joining)
+
+    let bg_off = w.data_len.to_u32()
+    let q: u32 = 0
+    q += w.push_solid_quad(mut data, 0.0, 0.0, wf, hf, 0.925, 0.910, 0.875, 1.0)
+    q += w.push_solid_quad(mut data, ll.x0, ll.div_y, ll.cw, 3.0 * sc, 0.07, 0.08, 0.09, 1.0)
+    q += w.push_solid_quad(mut data, ll.x0, ll.div_y + 5.0 * sc, 240.0 * sc, 5.0 * sc, 0.863, 0.110, 0.102, 1.0)
+    q += w.push_solid_quad(mut data, ll.x0, ll.badge_y, sub_badge_w, ll.badge_h, 0.07, 0.08, 0.09, 1.0)
+
+    q += push_bordered_box(mut w, mut data, ll.back_x, ll.back_y, ll.back_w, ll.back_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.965, 0.955, 0.935, 1.0)
+
+    q += w.push_solid_quad(mut data, ll.left_x + 6.0 * sc, ll.body_y + 6.0 * sc, ll.left_w, ll.body_h, 0.07, 0.08, 0.09, 0.22)
+    q += push_bordered_box(mut w, mut data, ll.left_x, ll.body_y, ll.left_w, ll.body_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.965, 0.955, 0.935, 1.0)
+
+    q += w.push_solid_quad(mut data, ll.right_x + 6.0 * sc, ll.body_y + 6.0 * sc, ll.right_w, ll.body_h, 0.07, 0.08, 0.09, 0.22)
+    q += push_bordered_box(mut w, mut data, ll.right_x, ll.body_y, ll.right_w, ll.body_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.965, 0.955, 0.935, 1.0)
+
+    for i in 0u32..3u32 {
+        let px = ll.arena_px0 + i.to_f32() * ll.arena_pstep
+        let active = i == s.selected_arena
+        q += push_bordered_box(
+            mut w, mut data, px, ll.arena_y, ll.arena_pw, ll.arena_h, 2.0 * sc,
+            0.07, 0.08, 0.09,
+            if active { 0.863 } else { 0.945 },
+            if active { 0.110 } else { 0.933 },
+            if active { 0.102 } else { 0.905 },
+            1.0,
+        )
+    }
+
+    q += push_bordered_box(mut w, mut data, ll.lx, ll.room_y, ll.lw, ll.room_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.07, 0.08, 0.09, 1.0)
+    q += w.push_solid_quad(mut data, ll.lx + 2.5 * sc, ll.room_y + 2.5 * sc, 6.0 * sc, ll.room_h - 5.0 * sc, 0.863, 0.110, 0.102, 1.0)
+
+    if is_session {
+        q += push_bordered_box(mut w, mut data, ll.copy_btn_x, ll.host_btn_y, ll.copy_btn_w, ll.host_btn_h, 2.0 * sc, 0.96, 0.95, 0.93, 0.863, 0.110, 0.102, 1.0)
+        q += push_bordered_box(mut w, mut data, ll.leave_btn_x, ll.host_btn_y, ll.leave_btn_w, ll.host_btn_h, 2.0 * sc, 0.96, 0.95, 0.93, 0.18, 0.20, 0.23, 1.0)
+    } else {
+        q += push_bordered_box(mut w, mut data, ll.host_btn_x, ll.host_btn_y, ll.host_btn_w, ll.host_btn_h, 2.0 * sc, 0.96, 0.95, 0.93, 0.863, 0.110, 0.102, 1.0)
+    }
+
+    q += push_bordered_box(mut w, mut data, ll.paste_x, ll.input_y, ll.paste_w, ll.input_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.945, 0.933, 0.905, 1.0)
+    let can_conn = s.code_input.len > 0u32 && !is_joining
+    q += push_bordered_box(
+        mut w, mut data, ll.connect_x, ll.input_y, ll.connect_w, ll.input_h, 2.5 * sc,
+        0.07, 0.08, 0.09,
+        if can_conn { 0.863 } else { 0.82 },
+        if can_conn { 0.110 } else { 0.80 },
+        if can_conn { 0.102 } else { 0.77 },
+        1.0,
+    )
+
+    for i in 0u8..LIVERY_COUNT {
+        let sx = ll.liv_x0 + i.to_f32() * ll.liv_step
+        let (lr, lg, lb) = livery_hud_rgb(i)
+        let sel = i == s.mp.local_livery
+        q += push_bordered_box(
+            mut w, mut data, sx, ll.liv_y, ll.liv_w, ll.liv_h,
+            if sel { 3.0 * sc } else { 1.5 * sc },
+            0.07, 0.08, 0.09,
+            if sel { lr } else { 0.945 },
+            if sel { lg } else { 0.933 },
+            if sel { lb } else { 0.905 },
+            1.0,
+        )
+        if !sel {
+            q += w.push_solid_quad(mut data, sx + 2.0 * sc, ll.liv_y + 2.0 * sc, 8.0 * sc, ll.liv_h - 4.0 * sc, lr, lg, lb, 1.0)
+        }
+    }
+
+    q += push_bordered_box(
+        mut w, mut data, ll.bf_x, ll.bf_y, ll.bf_w, ll.bf_h, 2.0 * sc,
+        0.07, 0.08, 0.09,
+        if s.mp.bot_backfill { 0.863 } else { 0.945 },
+        if s.mp.bot_backfill { 0.110 } else { 0.933 },
+        if s.mp.bot_backfill { 0.102 } else { 0.905 },
+        1.0,
+    )
+    q += push_bordered_box(mut w, mut data, ll.mh_x, ll.bf_y, ll.mh_w, ll.bf_h, 2.0 * sc, 0.07, 0.08, 0.09, 0.945, 0.933, 0.905, 1.0)
+
+    if is_host {
+        q += w.push_solid_quad(mut data, ll.lx + 4.0 * sc, ll.start_y + 4.0 * sc, ll.lw, ll.start_h, 0.07, 0.08, 0.09, 0.40)
+        q += push_bordered_box(mut w, mut data, ll.lx, ll.start_y, ll.lw, ll.start_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
+    } else if is_session {
+        q += push_bordered_box(mut w, mut data, ll.lx, ll.start_y, ll.lw, ll.start_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.07, 0.08, 0.09, 1.0)
+    } else {
+        q += push_bordered_box(mut w, mut data, ll.lx, ll.start_y, ll.lw, ll.start_h, 2.0 * sc, 0.07, 0.08, 0.09, 0.88, 0.86, 0.83, 1.0)
+    }
+
+    q += w.push_solid_quad(mut data, ll.slot_x, ll.body_y + 52.0 * sc, ll.slot_w, 2.0 * sc, 0.07, 0.08, 0.09, 0.25)
+
+    let badge_r_w = 166.0 * sc
+    let badge_r_h = 26.0 * sc
+    let badge_r_x = ll.slot_x + ll.slot_w - badge_r_w
+    let badge_r_y = ll.body_y + 18.0 * sc
+    q += w.push_solid_quad(mut data, badge_r_x, badge_r_y, badge_r_w, badge_r_h, 0.07, 0.08, 0.09, 1.0)
+
+    for i in 0u64..MAX_PILOTS {
+        let sy = ll.slot_y0 + i.to_f32() * (ll.slot_h + ll.slot_gap)
+        let sl = s.mp.slots[i]
+        let is_bot_fill = !sl.occupied && s.mp.bot_backfill
+        let bg_r: f32 = if sl.occupied { 0.99 } else if is_bot_fill { 0.935 } else { 0.91 }
+        let bg_g: f32 = if sl.occupied { 0.985 } else if is_bot_fill { 0.922 } else { 0.895 }
+        let bg_b: f32 = if sl.occupied { 0.97 } else if is_bot_fill { 0.895 } else { 0.865 }
+        q += push_bordered_box(
+            mut w, mut data, ll.slot_x, sy, ll.slot_w, ll.slot_h,
+            if sl.occupied { 2.5 * sc } else { 1.5 * sc },
+            0.07, 0.08, 0.09, bg_r, bg_g, bg_b, 1.0,
+        )
+        let stripe_w = 10.0 * sc
+        if sl.occupied {
+            let (lr, lg, lb) = livery_hud_rgb(sl.livery)
+            q += w.push_solid_quad(mut data, ll.slot_x + 2.5 * sc, sy + 2.5 * sc, stripe_w, ll.slot_h - 5.0 * sc, lr, lg, lb, 1.0)
+        } else if is_bot_fill {
+            q += w.push_solid_quad(mut data, ll.slot_x + 1.5 * sc, sy + 1.5 * sc, stripe_w, ll.slot_h - 3.0 * sc, 0.45, 0.47, 0.50, 1.0)
+        } else {
+            q += w.push_solid_quad(mut data, ll.slot_x + 1.5 * sc, sy + 1.5 * sc, stripe_w, ll.slot_h - 3.0 * sc, 0.72, 0.71, 0.68, 1.0)
+        }
+        let role_w = 72.0 * sc
+        let role_h = 24.0 * sc
+        let role_x = ll.slot_x + ll.slot_w - 14.0 * sc - role_w
+        let role_y = sy + 12.0 * sc
+        let rr: f32 = if sl.is_host { 0.863 } else if sl.occupied { 0.07 } else if is_bot_fill { 0.25 } else { 0.70 }
+        let rg: f32 = if sl.is_host { 0.110 } else if sl.occupied { 0.08 } else if is_bot_fill { 0.27 } else { 0.69 }
+        let rb: f32 = if sl.is_host { 0.102 } else if sl.occupied { 0.09 } else if is_bot_fill { 0.30 } else { 0.66 }
+        q += w.push_solid_quad(mut data, role_x, role_y, role_w, role_h, rr, rg, rb, 1.0)
+    }
+
+    q += push_bordered_box(mut w, mut data, ll.x0, ll.toast_y, ll.cw, ll.toast_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.07, 0.08, 0.09, 0.96)
+    q += w.push_solid_quad(mut data, ll.x0 + 2.5 * sc, ll.toast_y + 2.5 * sc, 6.0 * sc, ll.toast_h - 5.0 * sc, 0.863, 0.110, 0.102, 1.0)
+
+    w.emit_ui_quads(mut cmd, TEX_FONT, q, bg_off)
+
+    let ch_off = w.data_len.to_u32()
+    let ch_q: u32 = 0
+    for i in 0u32..4u32 {
+        let cx = ll.chev_cx0 + i.to_f32() * ll.chev_step
+        let is_red = i >= 2
+        let cr: f32 = if is_red { 0.863 } else { 0.07 }
+        let cg: f32 = if is_red { 0.110 } else { 0.08 }
+        let cb: f32 = if is_red { 0.102 } else { 0.09 }
+        if w.push_ui_quad_rot(mut data, cx, ll.header_cy - 5.5 * sc, 16.0 * sc, 6.0 * sc, 0.68, cr, cg, cb, 1.0) { ch_q += 1 }
+        if w.push_ui_quad_rot(mut data, cx, ll.header_cy + 5.5 * sc, 16.0 * sc, 6.0 * sc, -0.68, cr, cg, cb, 1.0) { ch_q += 1 }
+    }
+    w.emit_ui_sprites(mut cmd, TEX_FONT, gota.render.UI_FLAG_NONE, ch_q, ch_off)
+
+    let inp_rect = gota.ui.rect(ll.lx, ll.input_y, ll.input_w, ll.input_h)
+    let ti_res = gota.ui.render_text_input(
+        mut w, mut cmd, mut data, FONT_ATLAS,
+        inp_rect, mut s.code_input, "ROOM CODE (E.G. GOTA-XXXX)", 14.5 * sc, s.ui_ptr, s.elapsed, swiss_input_theme(sc),
+    )
+    if ti_res.submitted && s.code_input.len > 0u32 {
+        let code = gota.net.FixedBytes192.from_bytes(s.code_input.buf, s.code_input.len.to_u64())
+        s.mp_join_lobby(code)
+    }
+
+    draw_text_vcenter(
+        mut w, mut cmd, mut data, "HEMORUSH  //  BLOOD VELODROME",
+        ll.x0, ll.header_cy,
+        gota.font.TextStyle.plain(32.0 * sc, 0.863, 0.110, 0.102, 1.0),
+    )
+    draw_text_center_in_rect(
+        mut w, mut cmd, mut data, "[ESC] ARENAS",
+        ll.back_x, ll.back_y, ll.back_w, ll.back_h,
+        gota.font.TextStyle.plain(15.0 * sc, 0.07, 0.08, 0.09, 1.0),
+    )
+    draw_text_center_in_rect(
+        mut w, mut cmd, mut data, sub_txt,
+        ll.x0, ll.badge_y, sub_badge_w, ll.badge_h,
+        gota.font.TextStyle.plain(sub_sz, 0.94, 0.93, 0.90, 1.0),
+    )
+
+    let state_lbl = if is_host {
+        "SESSION: HOSTING 4P"
+    } else if is_session {
+        "SESSION: CONNECTED TO HOST"
+    } else if is_joining {
+        "SESSION: CONNECTING..."
+    } else {
+        "SESSION: READY (HOST OR JOIN)"
+    }
+    draw_text_vcenter(
+        mut w, mut cmd, mut data, state_lbl,
+        ll.right_x, ll.sub_cy,
+        gota.font.TextStyle.plain(15.0 * sc, 0.20, 0.22, 0.24, 1.0),
+    )
+
+    draw_text_vcenter(mut w, mut cmd, mut data, "ARENA:", ll.lx, ll.arena_y + ll.arena_h * 0.5, gota.font.TextStyle.plain(14.5 * sc, 0.07, 0.08, 0.09, 1.0))
+    let anames = ["01 VELODROME", "02 SPIRE PIT", "03 AMPHI RING"]
+    for i in 0u64..3u64 {
+        let px = ll.arena_px0 + i.to_f32() * ll.arena_pstep
+        let active = i.to_u32() == s.selected_arena
+        let ast = if active {
+            gota.font.TextStyle.plain(13.0 * sc, 0.97, 0.96, 0.94, 1.0)
+        } else {
+            gota.font.TextStyle.plain(13.0 * sc, 0.14, 0.16, 0.18, 1.0)
+        }
+        draw_text_center_in_rect(mut w, mut cmd, mut data, anames[i], px, ll.arena_y, ll.arena_pw, ll.arena_h, ast)
+    }
+
+    if is_session {
+        draw_text_vcenter(
+            mut w, mut cmd, mut data, "ROOM CODE",
+            ll.lx + 20.0 * sc, ll.room_y + 20.0 * sc,
+            gota.font.TextStyle.plain(12.5 * sc, 0.72, 0.74, 0.76, 1.0),
+        )
+        let rc_tb = TextBuf.new()
+        if s.mp.demo_override && !s.mp.demo_code.is_empty() {
+            let n = if s.mp.demo_code.len > 20u32 { 20u64 } else { s.mp.demo_code.len.to_u64() }
+            for i in 0u64..n { rc_tb.push_byte(s.mp.demo_code.data[i]) }
+        } else if !s.net_in.room_code.is_empty() {
+            let n = if s.net_in.room_code.len > 20u32 { 20u64 } else { s.net_in.room_code.len.to_u64() }
+            for i in 0u64..n { rc_tb.push_byte(s.net_in.room_code.data[i]) }
+        } else {
+            rc_tb.push_str("PENDING...")
+        }
+        draw_buf_left_vcenter(
+            mut w, mut cmd, mut data, rc_tb,
+            ll.lx + 20.0 * sc, ll.room_y + 47.0 * sc,
+            gota.font.TextStyle.plain(22.0 * sc, 0.97, 0.96, 0.94, 1.0),
+        )
+        draw_text_center_in_rect(mut w, mut cmd, mut data, "COPY INVITE", ll.copy_btn_x, ll.host_btn_y, ll.copy_btn_w, ll.host_btn_h, gota.font.TextStyle.plain(14.5 * sc, 0.97, 0.96, 0.94, 1.0))
+        draw_text_center_in_rect(mut w, mut cmd, mut data, "LEAVE", ll.leave_btn_x, ll.host_btn_y, ll.leave_btn_w, ll.host_btn_h, gota.font.TextStyle.plain(14.5 * sc, 0.94, 0.93, 0.90, 1.0))
+    } else {
+        draw_text_vcenter(
+            mut w, mut cmd, mut data, "HOST-AUTHORITATIVE 120 HZ",
+            ll.lx + 20.0 * sc, ll.room_y + 24.0 * sc,
+            gota.font.TextStyle.plain(13.0 * sc, 0.76, 0.78, 0.80, 1.0),
+        )
+        draw_text_vcenter(
+            mut w, mut cmd, mut data, "2-4 PLAYERS + BOT FILL",
+            ll.lx + 20.0 * sc, ll.room_y + 49.0 * sc,
+            gota.font.TextStyle.plain(16.5 * sc, 0.96, 0.95, 0.93, 1.0),
+        )
+        draw_text_center_in_rect(
+            mut w, mut cmd, mut data, "[HOST 4P]",
+            ll.host_btn_x, ll.host_btn_y, ll.host_btn_w, ll.host_btn_h,
+            gota.font.TextStyle.plain(17.5 * sc, 0.97, 0.96, 0.94, 1.0),
+        )
+    }
+
+    draw_text_vcenter(mut w, mut cmd, mut data, "JOIN EXISTING ROOM", ll.lx, ll.join_y + 10.0 * sc, gota.font.TextStyle.plain(13.5 * sc, 0.22, 0.24, 0.26, 1.0))
+    draw_text_center_in_rect(mut w, mut cmd, mut data, "PASTE", ll.paste_x, ll.input_y, ll.paste_w, ll.input_h, gota.font.TextStyle.plain(14.0 * sc, 0.07, 0.08, 0.09, 1.0))
+    draw_text_center_in_rect(
+        mut w, mut cmd, mut data, "CONNECT",
+        ll.connect_x, ll.input_y, ll.connect_w, ll.input_h,
+        gota.font.TextStyle.plain(14.5 * sc, if can_conn { 0.97 } else { 0.35 }, if can_conn { 0.96 } else { 0.36 }, if can_conn { 0.94 } else { 0.38 }, 1.0),
+    )
+
+    draw_text_vcenter(mut w, mut cmd, mut data, "LIVERY:", ll.lx, ll.liv_y + ll.liv_h * 0.5, gota.font.TextStyle.plain(14.5 * sc, 0.07, 0.08, 0.09, 1.0))
+    for i in 0u8..LIVERY_COUNT {
+        let sx = ll.liv_x0 + i.to_f32() * ll.liv_step
+        let sel = i == s.mp.local_livery
+        let lst = if sel {
+            gota.font.TextStyle.plain(13.0 * sc, 0.98, 0.97, 0.95, 1.0)
+        } else {
+            gota.font.TextStyle.plain(13.0 * sc, 0.14, 0.16, 0.18, 1.0)
+        }
+        draw_text_center_in_rect(mut w, mut cmd, mut data, livery_name(i), sx + (if sel { 0.0 } else { 6.0 * sc }), ll.liv_y, ll.liv_w - (if sel { 0.0 } else { 6.0 * sc }), ll.liv_h, lst)
+    }
+
+    draw_text_vcenter(mut w, mut cmd, mut data, "BOT BACKFILL:", ll.lx, ll.bf_y + ll.bf_h * 0.5, gota.font.TextStyle.plain(14.5 * sc, 0.07, 0.08, 0.09, 1.0))
+    let bf_lbl = if s.mp.bot_backfill { "ON  (4 PILOTS)" } else { "OFF (HUMANS)" }
+    let bf_st = if s.mp.bot_backfill {
+        gota.font.TextStyle.plain(13.5 * sc, 0.97, 0.96, 0.94, 1.0)
+    } else {
+        gota.font.TextStyle.plain(13.5 * sc, 0.14, 0.16, 0.18, 1.0)
+    }
+    draw_text_center_in_rect(mut w, mut cmd, mut data, bf_lbl, ll.bf_x, ll.bf_y, ll.bf_w, ll.bf_h, bf_st)
+
+    let mh_tb = TextBuf.new()
+    mh_tb.push_str("MIN H: ")
+    if s.min_height_idx == MINH_GOLD { mh_tb.push_str("GOLD") }
+    else if s.min_height_idx == MINH_SILVER { mh_tb.push_str("SILVER") }
+    else { mh_tb.push_str("BRONZE") }
+    draw_buf_center_in_rect(mut w, mut cmd, mut data, mh_tb, ll.mh_x, ll.bf_y, ll.mh_w, ll.bf_h, gota.font.TextStyle.plain(13.5 * sc, 0.07, 0.08, 0.09, 1.0))
+
+    if is_host {
+        draw_text_center_in_rect(
+            mut w, mut cmd, mut data, "[START MATCH]  LAUNCH 4P ARENA",
+            ll.lx, ll.start_y, ll.lw, ll.start_h,
+            gota.font.TextStyle.plain(19.0 * sc, 0.97, 0.96, 0.94, 1.0),
+        )
+    } else if is_session {
+        draw_text_center_in_rect(
+            mut w, mut cmd, mut data, "WAITING FOR HOST TO START MATCH...",
+            ll.lx, ll.start_y, ll.lw, ll.start_h,
+            gota.font.TextStyle.plain(16.0 * sc, 0.94, 0.93, 0.90, 1.0),
+        )
+    } else {
+        draw_text_center_in_rect(
+            mut w, mut cmd, mut data, "HOST A ROOM OR ENTER A CODE TO CONNECT",
+            ll.lx, ll.start_y, ll.lw, ll.start_h,
+            gota.font.TextStyle.plain(15.0 * sc, 0.30, 0.32, 0.35, 1.0),
+        )
+    }
+
+    draw_text_vcenter(mut w, mut cmd, mut data, "CONNECTED PILOT ROSTER", ll.slot_x, ll.body_y + 31.0 * sc, gota.font.TextStyle.plain(17.5 * sc, 0.07, 0.08, 0.09, 1.0))
+    let rc_hdr = TextBuf.new()
+    let hc = s.mp_human_count()
+    rc_hdr.push_i32(hc.to_i32())
+    rc_hdr.push_str(" / 4 HUMANS")
+    draw_buf_center_in_rect(mut w, mut cmd, mut data, rc_hdr, badge_r_x, badge_r_y, badge_r_w, badge_r_h, gota.font.TextStyle.plain(13.5 * sc, 0.95, 0.94, 0.91, 1.0))
+
+    let snums = ["01", "02", "03", "04"]
+    for i in 0u64..MAX_PILOTS {
+        let sy = ll.slot_y0 + i.to_f32() * (ll.slot_h + ll.slot_gap)
+        let sl = s.mp.slots[i]
+        let is_bot_fill = !sl.occupied && s.mp.bot_backfill
+        draw_text_vcenter(
+            mut w, mut cmd, mut data, snums[i],
+            ll.slot_x + 24.0 * sc, sy + ll.slot_h * 0.5,
+            gota.font.TextStyle.plain(24.0 * sc, if sl.occupied { 0.863 } else { 0.42 }, if sl.occupied { 0.110 } else { 0.44 }, if sl.occupied { 0.102 } else { 0.47 }, 1.0),
+        )
+        let name_x = ll.slot_x + 68.0 * sc
+        if sl.occupied {
+            let cs_tb = TextBuf.new()
+            push_pilot_callsign(s, i.to_u32(), mut cs_tb)
+            draw_buf_left_vcenter(mut w, mut cmd, mut data, cs_tb, name_x, sy + 24.0 * sc, gota.font.TextStyle.plain(19.5 * sc, 0.07, 0.08, 0.09, 1.0))
+            let sub_tb = TextBuf.new()
+            sub_tb.push_str(livery_name(sl.livery))
+            sub_tb.push_str("  //  R1 SYRINGE SPRINTER")
+            draw_buf_left_vcenter(mut w, mut cmd, mut data, sub_tb, name_x, sy + 50.0 * sc, gota.font.TextStyle.plain(12.5 * sc, 0.30, 0.32, 0.35, 1.0))
+        } else if is_bot_fill {
+            draw_text_vcenter(mut w, mut cmd, mut data, "R1 BOT BACKFILL", name_x, sy + 24.0 * sc, gota.font.TextStyle.plain(18.0 * sc, 0.25, 0.27, 0.30, 1.0))
+            draw_text_vcenter(mut w, mut cmd, mut data, "AI SPRINTER CHASSIS // AUTO-FILL", name_x, sy + 50.0 * sc, gota.font.TextStyle.plain(12.5 * sc, 0.42, 0.44, 0.47, 1.0))
+        } else {
+            draw_text_vcenter(mut w, mut cmd, mut data, "OPEN PILOT SLOT", name_x, sy + 24.0 * sc, gota.font.TextStyle.plain(17.5 * sc, 0.46, 0.48, 0.50, 1.0))
+            draw_text_vcenter(mut w, mut cmd, mut data, "WAITING FOR HUMAN CONNECTION", name_x, sy + 50.0 * sc, gota.font.TextStyle.plain(12.5 * sc, 0.52, 0.54, 0.56, 1.0))
+        }
+
+        let role_w = 72.0 * sc
+        let role_h = 24.0 * sc
+        let role_x = ll.slot_x + ll.slot_w - 14.0 * sc - role_w
+        let role_y = sy + 12.0 * sc
+        let role_txt = if sl.is_host {
+            "HOST"
+        } else if sl.occupied && i.to_u32() == s.mp.local_slot {
+            "YOU"
+        } else if sl.occupied {
+            "PEER"
+        } else if is_bot_fill {
+            "BOT"
+        } else {
+            "OPEN"
+        }
+        draw_text_center_in_rect(mut w, mut cmd, mut data, role_txt, role_x, role_y, role_w, role_h, gota.font.TextStyle.plain(12.5 * sc, 0.96, 0.95, 0.93, 1.0))
+
+        if sl.occupied {
+            let p_tb = TextBuf.new()
+            p_tb.push_i32(sl.rtt_ms.to_i32())
+            p_tb.push_str(" MS")
+            draw_buf_right_vcenter(mut w, mut cmd, mut data, p_tb, role_x + role_w, sy + 52.0 * sc, gota.font.TextStyle.plain(13.5 * sc, 0.16, 0.18, 0.21, 1.0))
+        }
+    }
+
+    let toast_tb = TextBuf.new()
+    if s.mp.toast_timer > 0.0 && !s.mp.toast_text.is_empty() {
+        let tn = if s.mp.toast_text.len > 60u32 { 60u64 } else { s.mp.toast_text.len.to_u64() }
+        for i in 0u64..tn { toast_tb.push_byte(s.mp.toast_text.data[i]) }
+    } else {
+        toast_tb.push_str("2-TAB BROWSER LOOPBACK  |  WEBRTC ?signal=  |  NATIVE LAN --host / --join CODE")
+    }
+    draw_buf_left_vcenter(
+        mut w, mut cmd, mut data, toast_tb,
+        ll.x0 + 22.0 * sc, ll.toast_y + ll.toast_h * 0.5,
+        gota.font.TextStyle.plain(14.0 * sc, 0.95, 0.94, 0.91, 1.0),
+    )
+}
+
 priv fn emit_telemetry_slip(
     s: State,
     wf: f32,
@@ -1301,7 +1964,8 @@ priv fn emit_telemetry_slip(
     mut cmd: [u32],
     mut data: [f32],
 ) {
-    let is_ffa = s.game_mode == GAME_FFA
+    let is_ffa = s.game_mode == GAME_FFA || s.is_mp_session()
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot } else { 0u32 }
     let tl = compute_telemetry_layout(wf, hf, is_ffa)
     let sc = tl.sc
     let tag_txt = "03 // MATCH TELEMETRY SLIP"
@@ -1344,9 +2008,9 @@ priv fn emit_telemetry_slip(
     )
 
     let title = TextBuf.new()
-    let p_score = s.pilots[0].score
+    let p_score = s.pilots[lslot.to_u64()].score
     if is_ffa {
-        let rk = player_rank(s.pilots, s.pilot_count)
+        let rk = player_rank_for(s.pilots, s.pilot_count, lslot)
         if rk == 1 { title.push_str("1ST PLACE  -  ") }
         else if rk == 2 { title.push_str("2ND PLACE  -  ") }
         else if rk == 3 { title.push_str("3RD PLACE  -  ") }
@@ -1366,14 +2030,15 @@ priv fn emit_telemetry_slip(
 
     if is_ffa {
         let order = sorted_standings(s.pilots, s.pilot_count)
+        let pc_n = if s.pilot_count > 4 { 4u64 } else { s.pilot_count.to_u64() }
         let st_tb = TextBuf.new()
-        for i in 0u64..4u64 {
+        for i in 0u64..pc_n {
             if i > 0 { st_tb.push_str("   |   ") }
             st_tb.push_str("#")
             st_tb.push_i32((i + 1).to_i32())
             st_tb.push_str(" ")
             let pid = order[i]
-            st_tb.push_str(pilot_name(pid))
+            push_pilot_callsign(s, pid, mut st_tb)
             st_tb.push_str(" ")
             st_tb.push_i32(s.pilots[pid.to_u64()].score)
         }
@@ -1462,7 +2127,7 @@ priv fn emit_telemetry_slip(
 }
 
 pub fn emit_hud(
-    s: State,
+    mut s: State,
     width: u32,
     height: u32,
     mut w: gota.render.CmdWriter,
@@ -1473,6 +2138,8 @@ pub fn emit_hud(
     let hf = height.to_f32()
     if s.mode == MODE_MENU {
         emit_arena_select(s, wf, hf, mut w, mut cmd, mut data)
+    } else if s.mode == MODE_LOBBY {
+        emit_mp_lobby(mut s, wf, hf, mut w, mut cmd, mut data)
     } else if s.mode == MODE_POSTMATCH {
         emit_telemetry_slip(s, wf, hf, mut w, mut cmd, mut data)
     } else {

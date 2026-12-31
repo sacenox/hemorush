@@ -207,6 +207,7 @@ pub struct WaylandState {
     pub mouse_mode: MouseMode
     pub cursor_shape: CursorShape
     pub closed: bool
+    pub clipboard: str
 }
 
 pub fn compute_hidpi_fb_size(width: u32, height: u32, scale: f32) -> (u32, u32) {
@@ -1102,6 +1103,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         mouse_mode: .Visible
         cursor_shape: .Default
         closed: false
+        clipboard: ""
     }
 
     if comp_name == 0u32 || wm_name == 0u32 {
@@ -1362,6 +1364,15 @@ pub fn WaylandState.set_title(mut s: WaylandState, title: str) needs { std.Unsaf
     }
     wl_set_title_raw(s.procs, s.xdg_toplevel, title)
     let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+}
+
+pub fn WaylandState.set_clipboard(mut s: WaylandState, text: str) -> bool {
+    s.clipboard = text.clone()
+    true
+}
+
+pub fn WaylandState.get_clipboard(s: WaylandState) -> str {
+    s.clipboard.clone()
 }
 
 pub fn WaylandState.poll_events(mut s: WaylandState, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {

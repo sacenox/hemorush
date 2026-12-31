@@ -17,60 +17,19 @@ pub struct CliConfig {
     pub height: u32
     pub vsync: bool
     pub show_help: bool
+    pub host: bool
+    pub join: str
+    pub bind_port: u16
+    pub player_name: str
 }
 
 pub fn new_hemorush_state() -> hemorush.State {
-    let s = hemorush.State {
-        mode: hemorush.MODE_MENU
-        selected_arena: hemorush.ARENA_VELODROME
-        built_arena: hemorush.ARENA_VELODROME
-        game_mode: hemorush.GAME_DUEL
-        pilot_count: 2u32
-        bot_skill: hemorush.SKILL_PRO
-        min_height_idx: hemorush.MINH_BRONZE
-        shot_preset: 0u32
-        elapsed: 0.0f32
-        sim_accum: 0.0f32
-        match_timer: hemorush.MATCH_DURATION_SEC
-        width: 1280u32
-        height: 720u32
-        rng: 0x7A91_4C2Du32
-        fire_held: false
-        fire_queued: false
-        was_pointer_locked: false
-        bvh_truncated: false
-        vm_recoil: 0.0f32
-        muzzle_flash_timer: 0.0f32
-        muzzle_angle: 0.0f32
-        last_spawn_idx: [0u32, 1u32, 2u32, 3u32]
-        pilots: hemorush.empty_pilots()
-        bot_brains: [hemorush.EMPTY_BOT_BRAIN; 4]
-        fps_cam: gota.camera.EMPTY_FPS_CAMERA
-        input: gota.input.EMPTY_INPUT_STATE
-        sfx: gota.audio.EMPTY_SOUND_QUEUE
-        loops: gota.audio.EMPTY_LOOP_BANK
-        settings: hemorush.DEFAULT_SETTINGS
-        menu_settings_open: false
-        settings_focus: 0u32
-        active_slider: -1
-        stats: hemorush.EMPTY_STATS
-        records: hemorush.EMPTY_RECORDS
-        banner: hemorush.EMPTY_BANNER
-        killfeed: [hemorush.EMPTY_KILLFEED; 3]
-        rockets: [hemorush.DEAD_ROCKET; 24]
-        trails: hemorush.empty_rocket_trails()
-        vials: [hemorush.DEAD_VIAL; 16]
-        flashes: [hemorush.DEAD_FLASH; 12]
-        gibs: [hemorush.DEAD_GIB; 32]
-        decals: gota.vfx.EMPTY_DECAL_POOL
-        particles: gota.vfx.EMPTY_PARTICLE_POOL
-        bvh_nodes: [gota.physics.EMPTY_BVH_NODE; 2048]
-        bvh_tris: [gota.physics.EMPTY_TRI; 1024]
-        bvh_node_count: 0u64
-        bvh_tri_count: 0u64
-    }
-    s.init()
-    s
+    hemorush.State.new()
+}
+
+priv fn sleep_frame_ns(dur_ns: u64) {
+    let start = std.perf.now_ns()
+    while std.perf.now_ns() - start < dur_ns {}
 }
 
 priv fn fmt_f64_1(v: f64) -> str {
@@ -90,6 +49,8 @@ pub fn parse_shot_name(raw: str) -> Option<u32> {
     else if s == "telemetry-slip" || s == "6" { .Some(6u32) }
     else if s == "settings" || s == "7" { .Some(7u32) }
     else if s == "pause" || s == "8" { .Some(8u32) }
+    else if s == "mp-lobby" || s == "9" { .Some(9u32) }
+    else if s == "mp-hud" || s == "10" { .Some(10u32) }
     else { .None }
 }
 
@@ -106,6 +67,10 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
     let vsync = true
     let vsync_set = false
     let show_help = false
+    let host = false
+    let join = ""
+    let bind_port: u16 = 0u16
+    let player_name = ""
 
     let i: u64 = 0u64
     while i < args.len {
@@ -122,7 +87,7 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
         } else if a == "--shot" && i + 1u64 < args.len {
             match parse_shot_name(args[i + 1u64]) {
                 .Some(sid) => { shot = sid }
-                .None => fail AppError { message: "Unknown shot '${args[i + 1u64]}'. Expected velodrome|spire-pit|amphi-ring|midair-gib|arena-select|telemetry-slip|settings|pause." }
+                .None => fail AppError { message: "Unknown shot '${args[i + 1u64]}'. Expected velodrome|spire-pit|amphi-ring|midair-gib|arena-select|telemetry-slip|settings|pause|mp-lobby|mp-hud." }
             }
             i += 2u64
         } else if a == "--arena" && i + 1u64 < args.len {
@@ -138,8 +103,10 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
                 game_mode = hemorush.GAME_DUEL.to_i32()
             } else if mv == "ffa" || mv == "1" {
                 game_mode = hemorush.GAME_FFA.to_i32()
+            } else if mv == "mp" || mv == "multiplayer" || mv == "2" {
+                game_mode = hemorush.GAME_MULTIPLAYER.to_i32()
             } else {
-                fail AppError { message: "Unknown mode '${args[i + 1u64]}'. Expected duel|ffa." }
+                fail AppError { message: "Unknown mode '${args[i + 1u64]}'. Expected duel|ffa|mp." }
             }
             i += 2u64
         } else if a == "--frames" && i + 1u64 < args.len {
@@ -162,6 +129,18 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
             vsync = false
             vsync_set = true
             i += 1u64
+        } else if a == "--host" {
+            host = true
+            i += 1u64
+        } else if (a == "--join" || a == "+connect_lobby") && i + 1u64 < args.len {
+            join = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--port" && i + 1u64 < args.len {
+            bind_port = std.num.parse_u16(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--name" && i + 1u64 < args.len {
+            player_name = args[i + 1u64].clone()
+            i += 2u64
         } else {
             fail AppError { message: "Unknown or incomplete argument '$a'. Pass --help for usage." }
         }
@@ -183,6 +162,10 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
         height
         vsync
         show_help
+        host
+        join: move join
+        bind_port
+        player_name: move player_name
     }
 }
 
@@ -190,6 +173,7 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
     std.Unsafe,
     std.sys.Env,
     std.sys.Fs,
+    std.sys.Net,
     std.sys.Stdio,
     std.tasks.Tasks,
     gota.window.Dl,
@@ -278,6 +262,34 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
     if cfg.shot > 0u32 {
         state.apply_shot_preset(cfg.shot)
     }
+
+    let is_headless = win.backend() is .Headless
+    let is_net_cli = cfg.host || cfg.join.len() > 0u64
+    if cfg.player_name.len() > 0u64 {
+        state.mp_set_local_name(cfg.player_name)
+    } else if cfg.host {
+        state.mp_set_local_name("ALPHA")
+    } else if cfg.join.len() > 0u64 {
+        state.mp_set_local_name("BRAVO")
+    }
+    let lan_cfg = if is_headless {
+        gota.native_host.LanConfig.localhost(cfg.bind_port)
+    } else {
+        gota.native_host.LanConfig.lan_default(cfg.bind_port)
+    }
+    let transport = gota.native_host.NetTransport.new_lan(lan_cfg)
+    defer gota.native_host.NetTransport.close(move transport)
+    if cfg.join.len() > 0u64 {
+        transport.set_startup_invite(cfg.join)
+    }
+    if cfg.host && cfg.shot == 0u32 {
+        state.mp_host_lobby()
+    }
+    let printed_code = false
+    let auto_started_mp = false
+    let peak_humans: u32 = 0u32
+    let peak_rtt_ms: u16 = 0u16
+    let mp_match_entered = false
 
     let ch = std.sync.Channel.unbounded<gota.audio_out.AudioCmd>()
     let tx = ch.sink()
@@ -391,6 +403,27 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
                 }
                 last_ns = now_ns
 
+                transport.poll(mut state.net_in)
+                if !printed_code && cfg.host && (state.net_in.state() is .Hosting) {
+                    let code = transport.room_code()
+                    let ep = transport.endpoint()
+                    match move (try std.sys.Stdio.write_out("ROOM_CODE=$code\nENDPOINT=$ep\n")) {
+                        .Ok(_) => { printed_code = true }
+                        .Err(e) => {
+                            io_err = .Some(move e)
+                            break
+                        }
+                    }
+                }
+                if is_headless && cfg.host && !auto_started_mp && state.mp_human_count() >= 2u32 && state.mode == hemorush.MODE_LOBBY {
+                    state.mp_start_match()
+                    auto_started_mp = true
+                }
+                if is_headless && is_net_cli && state.mode == hemorush.MODE_PLAYING {
+                    mp_match_entered = true
+                    state.on_scancode(gota.input.KEY_W, true)
+                }
+
                 let cmd_len = state.step_frame(
                     dt,
                     r3d.width,
@@ -399,6 +432,14 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
                     mut data.slice_mut(0u64, data.len()),
                     mut idx.slice_mut(0u64, idx.len()),
                 ).to_u64()
+
+                transport.flush_with_window(state.net_out, mut win)
+                state.net_out.clear()
+
+                let cur_h = state.mp_human_count()
+                if cur_h > peak_humans { peak_humans = cur_h }
+                if state.mp.local_ping_ms > peak_rtt_ms { peak_rtt_ms = state.mp.local_ping_ms }
+                if state.mode == hemorush.MODE_PLAYING { mp_match_entered = true }
 
                 ni.sync_pointer_lock(mut state, mut win, allow_capture)
 
@@ -451,6 +492,10 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
                     .Ok(_) => {}
                 }
 
+                if is_headless && is_net_cli {
+                    sleep_frame_ns(8_000_000u64)
+                }
+
                 if is_final {
                     break
                 }
@@ -494,6 +539,12 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
     }
     std.sys.Stdio.write_out("Audio worker: ${audio_rep.backend.name()} (${audio_rep.frames_mixed} frames mixed)\n")?
     std.sys.Stdio.write_out("Rendered $rendered frames in ${fmt_f64_1(secs * 1000.0)} ms (${fmt_f64_1(fps)} FPS)\n")?
+    if is_net_cli {
+        let role_str = if cfg.host { "host" } else { "client" }
+        let matched = if mp_match_entered { 1u32 } else { 0u32 }
+        let hdrop = if state.mp.host_disconnected { 1u32 } else { 0u32 }
+        std.sys.Stdio.write_out("MP_SUMMARY role=$role_str frames=$rendered peak_humans=$peak_humans match_entered=$matched rel_rx=${state.mp.reliable_rx} unrel_rx=${state.mp.unreliable_rx} snaps_rx=${state.mp.snapshots_rx} inputs_rx=${state.mp.inputs_rx} peak_rtt_ms=$peak_rtt_ms host_dropped=$hdrop\n")?
+    }
     ctx.gl.check_error("shutdown")?
     0u8
 }
@@ -536,7 +587,7 @@ pub fn main() -> u8 {
 
         if cfg.show_help {
             return try {
-                std.sys.Stdio.write_out("Usage: hemorush-native [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--shot <name>] [--arena 0|1|2] [--mode duel|ffa] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync]\n")?
+                std.sys.Stdio.write_out("Usage: hemorush-native [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--shot <name>] [--arena 0|1|2] [--mode duel|ffa|mp] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync] [--host] [--join CODE] [--port N] [--name CALLSIGN]\n")?
                 0u8
             } catch {
                 std.sys.IoError { .. } => 1u8

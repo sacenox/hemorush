@@ -6,17 +6,25 @@ Play live: **[https://hemorush.xonecas.io](https://hemorush.xonecas.io)**
 
 ![HEMORUSH aerial duel in Blood Velodrome](assets/gameplay-velodrome.png)
 
-A 120 Hz aerial rocket-arena FPS written in Blood (`441 KB` WebAssembly module and native Linux Wayland/X11/Headless GLES 3.0 binary) on [Gota `v0.8.4`](https://github.com/sacenox/gota). Rocket jump with zero self-damage, air-strafe across open-sky concrete bowls, and land elevation-tiered midair airshots against bots.
+A 120 Hz aerial rocket-arena FPS written in Blood (`652 KB` WebAssembly module and native Linux Wayland/X11/Headless GLES 3.0 binary) on [Gota `v0.9.0`](https://github.com/sacenox/gota). Rocket jump with zero self-damage, air-strafe across open-sky concrete bowls, and land elevation-tiered midair airshots against bots or 2 to 4 human pilots over browser `BroadcastChannel`, WebRTC, or Linux LAN sockets.
 
 ## Gameplay
 
-Three arenas (`01 VELODROME BOWL`, `02 SPIRE PIT`, `03 AMPHI RING`) support `DUEL 1v1` and `FFA 4P` matches against `R1 // SYRINGE SPRINTER` bots (`ROOKIE`, `PRO`, `ACE`). Direct rocket hits on airborne opponents score by target altitude above the floor: Bronze (`<= 256u`, +1), Silver (`<= 512u`, +2), Gold (`<= 1024u`, +4), and Platinum (`> 1024u`, +8), gated by the `MIN H` setting (`128u`, `256u`, or `512u`).
+Three arenas (`01 VELODROME BOWL`, `02 SPIRE PIT`, `03 AMPHI RING`) support `DUEL 1v1`, `FFA 4P`, and `MULTIPLAYER` (2 to 4 players with optional bot backfill) featuring `R1 // SYRINGE SPRINTER` combatants (`CRIMSON`, `COBALT`, `EMERALD`, `AMBER` liveries; `ROOKIE`, `PRO`, `ACE` bots). Direct rocket hits on airborne opponents score by target altitude above the floor: Bronze (`<= 256u`, +1), Silver (`<= 512u`, +2), Gold (`<= 1024u`, +4), and Platinum (`> 1024u`, +8), gated by the `MIN H` setting (`128u`, `256u`, or `512u`).
 
-Landing on an opponent at high downward speed scores a Head Stomp (`-3` penalty to the victim). Collecting 5 blood vials triggers Overdrive for 30 s, doubling rocket speed from `1000 u/s` to `2000 u/s`. All HUD indicators, split-flap clock, scoreboard, pause menu, settings, and post-match telemetry render inside WebGL2 with no DOM gameplay overlays.
+Landing on an opponent at high downward speed scores a Head Stomp (`-3` penalty to the victim). Collecting 5 blood vials triggers Overdrive for 30 s, doubling rocket speed from `1000 u/s` to `2000 u/s`. All HUD indicators, split-flap clock, live ping readout, scoreboard, multiplayer lobby, pause menu, settings, and post-match telemetry render inside WebGL2 with no DOM gameplay overlays.
+
+## Multiplayer (2-4 Players)
+
+Select `MULTIPLAYER` on the Arena Select screen to host or join a host-authoritative 120 Hz session (60 Hz client inputs, 30 Hz quantized arena snapshots, reliable midair gib and lobby events, join-in-progress resync, and host-disconnect recovery).
+
+- Browser (two-tab local test): Click `[HOST 4P]`, copy the room code or invite link, and open a second tab at `https://hemorush.xonecas.io/?join=CODE`. When no signaling server is configured, `web/net.js` uses same-browser `BroadcastChannel` with no external server.
+- Browser (online WebRTC / WebSocket): Pass `?signal=wss://your-signaling-host` for WebRTC DataChannels (ordered reliable + unordered unreliable) or `?relay=wss://your-relay-host` for WebSocket relay, plus optional `?name=CALLSIGN`.
+- Native Linux LAN: Launch a host with `./build/hemorush-native --host --name Alpha` and join from another terminal or LAN machine with `./build/hemorush-native --join <ROOM_CODE> --name Bravo` (or paste the room code directly in the in-game lobby).
 
 ## Status & Limitations
 
-Runs in desktop WebGL2 browsers and natively on Linux (Wayland, X11, and headless GLES 3.0 via EGL, linking only `libc.so.6` and `ld-linux`). Single-player against local bots only; networked multiplayer is not implemented.
+Runs in desktop WebGL2 browsers and natively on Linux (Wayland, X11, and headless GLES 3.0 via EGL, linking only `libc.so.6`, `libm.so.6`, and `ld-linux`). Browser online play across separate devices requires passing a `?signal=` or `?relay=` server URL; local two-tab browser play and native Linux LAN play work out of the box with no external server.
 
 ## Controls
 
@@ -48,7 +56,7 @@ blood test hemorush. && blood test hemorush_native.
 
 ### Web (WASM + WebGL2)
 
-Build the release WebAssembly module (`441 KB`) and start the local server:
+Build the release WebAssembly module (`652 KB`) and start the local server:
 
 ```sh
 ./scripts/build.sh && ./scripts/serve.sh
@@ -72,7 +80,8 @@ Useful CLI flags:
 ./build/hemorush-native \
   --display auto|wayland|x11|headless \
   --audio auto|pulse|alsa|null \
-  --shot velodrome|spire-pit|amphi-ring|midair-gib|arena-select|telemetry-slip|settings|pause \
+  --shot velodrome|spire-pit|amphi-ring|midair-gib|arena-select|telemetry-slip|settings|pause|mp-lobby|mp-hud \
+  --host --join <ROOM_CODE> --name Alpha --port 0 \
   --width 1920 --height 1080 --frames 180 --no-vsync --dump-png build/frame.png
 ```
 
@@ -84,8 +93,8 @@ Optional: re-synthesize the 32-bar 174 BPM Drum & Bass soundtrack (`web/audio/so
 
 ## Layout
 
-- `game/`: Pure `caps: []` 120 Hz simulation, physics, BVH arena colliders, bot AI, camera, HUD, and WebAssembly exports in Blood.
-- `native/`: Native Linux host (`hemorush_native`) using `gota` `v0.8.4` Wayland/X11/Headless GLES 3.0, PulseAudio/ALSA audio, custom cel-shading hooks, and XDG persistence.
+- `game/`: Pure `caps: []` 120 Hz simulation, physics, BVH arena colliders, host-authoritative 4-player net sync (`net_sync.blood`), bot AI, camera, HUD, and WebAssembly exports in Blood.
+- `native/`: Native Linux host (`hemorush_native`) using `gota` `v0.9.0` Wayland/X11/Headless GLES 3.0, UDP+TCP LAN sockets, PulseAudio/ALSA audio, custom cel-shading hooks, and XDG persistence.
 - `web/`: Thin WebGL2 and Web Audio shell synced from `sacenox/gota`, exported `.glb` models, UI/VFX textures, and audio assets.
 - `art/`: Baku (Blood) procedural 3D asset pipelines for the arenas, pylons, launcher, rockets, vials, and `R1 // SYRINGE SPRINTER` rig.
 - `tools/`: Blood asset generators for SFX (`sfx_gen`) and the 174 BPM soundtrack (`music_synth`, `music_gen`).

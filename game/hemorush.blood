@@ -49,6 +49,70 @@ pub struct State {
     pub bvh_tris: [gota.physics.Tri; 1024]
     pub bvh_node_count: u64
     pub bvh_tri_count: u64
+    pub net_in: gota.net.NetInbox
+    pub net_out: gota.net.NetOutbox
+    pub code_input: gota.ui.TextInputState
+    pub ui_ptr: gota.ui.UiPointer
+    pub mp: MpState
+}
+
+pub fn State.new() -> State {
+    let s = State {
+        mode: MODE_MENU
+        selected_arena: ARENA_VELODROME
+        built_arena: ARENA_VELODROME
+        game_mode: GAME_DUEL
+        pilot_count: 2
+        bot_skill: SKILL_PRO
+        min_height_idx: MINH_BRONZE
+        shot_preset: 0
+        elapsed: 0.0
+        sim_accum: 0.0
+        match_timer: MATCH_DURATION_SEC
+        width: 1280
+        height: 720
+        rng: 0x7A91_4C2Du32
+        fire_held: false
+        fire_queued: false
+        was_pointer_locked: false
+        bvh_truncated: false
+        vm_recoil: 0.0
+        muzzle_flash_timer: 0.0
+        muzzle_angle: 0.0
+        last_spawn_idx: [0u32, 1u32, 2u32, 3u32]
+        pilots: empty_pilots()
+        bot_brains: [EMPTY_BOT_BRAIN; 4]
+        fps_cam: gota.camera.EMPTY_FPS_CAMERA
+        input: gota.input.EMPTY_INPUT_STATE
+        sfx: gota.audio.EMPTY_SOUND_QUEUE
+        loops: gota.audio.EMPTY_LOOP_BANK
+        settings: DEFAULT_SETTINGS
+        menu_settings_open: false
+        settings_focus: 0
+        active_slider: -1
+        stats: EMPTY_STATS
+        records: EMPTY_RECORDS
+        banner: EMPTY_BANNER
+        killfeed: [EMPTY_KILLFEED; 3]
+        rockets: [DEAD_ROCKET; 24]
+        trails: empty_rocket_trails()
+        vials: [DEAD_VIAL; 16]
+        flashes: [DEAD_FLASH; 12]
+        gibs: [DEAD_GIB; 32]
+        decals: gota.vfx.EMPTY_DECAL_POOL
+        particles: gota.vfx.EMPTY_PARTICLE_POOL
+        bvh_nodes: [gota.physics.EMPTY_BVH_NODE; 2048]
+        bvh_tris: [gota.physics.EMPTY_TRI; 1024]
+        bvh_node_count: 0
+        bvh_tri_count: 0
+        net_in: gota.net.NetInbox.new()
+        net_out: gota.net.NetOutbox.new()
+        code_input: gota.ui.TextInputState.for_room_code()
+        ui_ptr: gota.ui.EMPTY_UI_POINTER
+        mp: empty_mp_state()
+    }
+    s.init()
+    s
 }
 
 pub fn State.rebuild_bvh(mut s: State, arena: u32) {
@@ -121,10 +185,26 @@ pub fn State.init(mut s: State) {
     s.decals = gota.vfx.DecalPool.new()
     s.decals.surface_offset = 0.022
     s.particles = gota.vfx.ParticlePool.new()
+    s.net_in.reset()
+    s.net_out.clear()
+    s.code_input = gota.ui.TextInputState.for_room_code()
+    s.ui_ptr = gota.ui.EMPTY_UI_POINTER
+    s.mp = empty_mp_state()
     s.rebuild_bvh(ARENA_VELODROME)
 }
 
 pub fn State.start_match(mut s: State) {
+    if s.game_mode == GAME_MULTIPLAYER {
+        if s.is_mp_host() {
+            s.mp_start_match()
+        } else {
+            s.mode = MODE_LOBBY
+        }
+        return
+    }
+    s.mp.active = false
+    s.mp.demo_override = false
+    s.mp.local_slot = 0
     if s.built_arena != s.selected_arena || s.bvh_node_count == 0 {
         s.rebuild_bvh(s.selected_arena)
     }
@@ -184,9 +264,11 @@ pub fn State.load_records_validated(
     }
 }
 
-priv fn State.commit_match_records(mut s: State) {
+pub fn State.commit_match_records(mut s: State) {
     let changed = false
-    let ps = if s.pilots[0].score > RECORD_MAX_SCORE { RECORD_MAX_SCORE } else { s.pilots[0].score }
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot } else { 0u32 }
+    let ps_raw = s.pilots[lslot.to_u64()].score
+    let ps = if ps_raw > RECORD_MAX_SCORE { RECORD_MAX_SCORE } else { ps_raw }
     if ps > s.records.best_score {
         s.records.best_score = ps
         changed = true
@@ -201,7 +283,7 @@ priv fn State.commit_match_records(mut s: State) {
         s.records.best_midairs = ma
         changed = true
     }
-    let won = player_won_match(s.pilots, s.pilot_count, s.game_mode)
+    let won = player_won_match_for(s.pilots, s.pilot_count, s.game_mode, lslot)
     if won && s.records.matches_won < RECORD_MAX_WINS {
         s.records.matches_won += 1
         changed = true
@@ -211,7 +293,7 @@ priv fn State.commit_match_records(mut s: State) {
     }
 }
 
-priv fn State.push_killfeed(mut s: State, kind: u32, killer_id: u32, victim_id: u32, points: i32, height_u: i32) {
+pub fn State.push_killfeed(mut s: State, kind: u32, killer_id: u32, victim_id: u32, points: i32, height_u: i32) {
     s.killfeed[2] = s.killfeed[1]
     s.killfeed[1] = s.killfeed[0]
     s.killfeed[0] = KillFeedEntry {
@@ -224,13 +306,13 @@ priv fn State.push_killfeed(mut s: State, kind: u32, killer_id: u32, victim_id: 
     }
 }
 
-priv fn State.play_sfx(mut s: State, cue_id: u32, vol: f32, pitch: f32, pan: f32) {
+pub fn State.play_sfx(mut s: State, cue_id: u32, vol: f32, pitch: f32, pan: f32) {
     let scaled = vol * s.settings.sfx_vol
     if scaled <= 0.001 { return }
     let _ = s.sfx.push(cue_id, scaled, pitch, pan)
 }
 
-priv fn State.play_spatial(mut s: State, cue_id: u32, pos: gota.math.Vec3, vol: f32, pitch: f32) {
+pub fn State.play_spatial(mut s: State, cue_id: u32, pos: gota.math.Vec3, vol: f32, pitch: f32) {
     let scaled = vol * s.settings.sfx_vol
     if scaled <= 0.001 { return }
     let (fwd, right, _) = s.fps_cam.basis()
@@ -242,7 +324,8 @@ priv fn State.sync_camera_fov(mut s: State) {
 }
 
 priv fn State.sync_music_loop(mut s: State) {
-    let od_timer = if s.pilots[0].alive { s.pilots[0].overdrive_timer } else { 0.0 }
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot.to_u64() } else { 0u64 }
+    let od_timer = if s.pilots[lslot].alive { s.pilots[lslot].overdrive_timer } else { 0.0 }
     let (gain, pitch) = compute_music_loop_params(s.mode, od_timer, s.sfx.muted, s.settings.music_vol)
     s.loops.set_muted(s.sfx.muted)
     if gain > 0.001 {
@@ -306,6 +389,9 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
         s.play_sfx(cue, 0.88, 1.0, 0.12)
     } else {
         s.play_spatial(cue, spawn_pos, 0.72, 0.96)
+    }
+    if s.is_mp_host() {
+        s.mp_broadcast_combat_event(CEV_ROCKET_FIRE, owner, 0, 0, 0, if od { 1u8 } else { 0u8 }, spawn_pos)
     }
 
     if immediate_hit {
@@ -388,6 +474,9 @@ priv fn State.gib_pilot(
             }
         }
         s.play_spatial(SFX_STOMP, victim_pos, 0.95, 1.0)
+        if s.is_mp_host() {
+            s.mp_broadcast_combat_event(CEV_HEAD_STOMP, victim_id, killer_id, -STOMP_PENALTY_PTS, 0, 0u8, victim_pos)
+        }
         return
     }
 
@@ -436,12 +525,19 @@ priv fn State.gib_pilot(
         s.play_sfx(chime, 0.90, 1.0, 0.0)
     }
     s.play_spatial(SFX_MIDAIR_GIB, victim_pos, 0.95, 1.0)
+    if s.is_mp_host() {
+        let ev_flags: u8 = (if overdrive { 1u8 } else { 0u8 }) | ((b_kind.to_u8() & 7u8) << 1)
+        s.mp_broadcast_combat_event(CEV_MIDAIR_GIB, victim_id, killer_id, pts, h_int, ev_flags, victim_pos)
+    }
 }
 
 priv fn State.detonate_rocket(mut s: State, rk: Rocket, hit_pos: gota.math.Vec3, direct_victim: i32) {
     push_rocket_trail_point(mut s.trails, rk.trail_idx, hit_pos)
     spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, hit_pos, rk.overdrive, .Rocket)
     s.play_spatial(SFX_EXPLOSION, hit_pos, 0.85, 1.0)
+    if s.is_mp_host() {
+        s.mp_broadcast_combat_event(CEV_ROCKET_DETONATE, rk.owner, 0, 0, 0, if rk.overdrive { 1u8 } else { 0u8 }, hit_pos)
+    }
 
     let nodes = s.bvh_nodes[0..s.bvh_node_count]
     let tris = s.bvh_tris[0..s.bvh_tri_count]
@@ -491,12 +587,14 @@ priv fn State.collect_vial_for(mut s: State, pid: u32, pos: gota.math.Vec3) {
     if pid >= 4 { return }
     let idx = pid.to_u64()
     s.pilots[idx].vials += 1
+    let triggered_od = false
     if pid == 0 {
         s.play_sfx(SFX_VIAL_PICKUP, 0.85, 1.0, 0.0)
         if s.pilots[0].vials >= OVERDRIVE_VIALS_REQUIRED {
             s.pilots[0].vials = 0
             s.pilots[0].overdrive_timer = OVERDRIVE_DURATION_SEC
             s.stats.overdrives += 1
+            triggered_od = true
             s.play_sfx(SFX_OVERDRIVE_ON, 0.92, 1.0, 0.0)
             s.banner = CalloutBanner {
                 kind: BANNER_OVERDRIVE
@@ -511,12 +609,19 @@ priv fn State.collect_vial_for(mut s: State, pid: u32, pos: gota.math.Vec3) {
         if s.pilots[idx].vials >= OVERDRIVE_VIALS_REQUIRED {
             s.pilots[idx].vials = 0
             s.pilots[idx].overdrive_timer = OVERDRIVE_DURATION_SEC
+            triggered_od = true
             s.play_spatial(SFX_OVERDRIVE_ON, pos, 0.85, 1.0)
+        }
+    }
+    if s.is_mp_host() {
+        s.mp_broadcast_combat_event(CEV_VIAL_PICKUP, pid, 0, 0, 0, 0u8, pos)
+        if triggered_od {
+            s.mp_broadcast_combat_event(CEV_OVERDRIVE_ON, pid, 0, 0, 0, 1u8, pos)
         }
     }
 }
 
-priv fn State.step_pilot_timers(mut p: Pilot, dt: f32) {
+pub fn State.step_pilot_timers(mut p: Pilot, dt: f32) {
     if p.fire_cooldown > 0.0 {
         p.fire_cooldown = gota.math.maxf(0.0, p.fire_cooldown - dt)
     }
@@ -560,6 +665,9 @@ priv fn State.check_jumppads(mut s: State, pid: u32) {
             } else {
                 s.play_spatial(SFX_JUMPPAD, jp, 0.72, 1.0)
             }
+            if s.is_mp_host() {
+                s.mp_broadcast_combat_event(CEV_JUMPPAD, pid, 0, 0, 0, 0u8, jp)
+            }
             return
         }
     }
@@ -588,7 +696,7 @@ priv fn State.check_head_stomps(mut s: State) {
     }
 }
 
-priv fn State.respawn_pilot_safe(mut s: State, pid: u32, cam_cfg: gota.camera.FpsCameraConfig) {
+pub fn State.respawn_pilot_safe(mut s: State, pid: u32, cam_cfg: gota.camera.FpsCameraConfig) {
     let pc = if s.pilot_count > 4 { 4u32 } else { s.pilot_count }
     let idx = pid.to_u64()
     let (sp, syaw, sp_idx) = pick_far_spawn_multi(s.selected_arena, s.pilots, pc, pid, s.last_spawn_idx[idx])
@@ -608,12 +716,17 @@ pub fn State.step_sim(mut s: State, dt: f32) {
     let cfg = gota.physics.DEFAULT_QW_CAPSULE_CONFIG
     let cam_cfg = s.settings.camera_config()
     let pc = if s.pilot_count > 4 { 4u32 } else { s.pilot_count }
+    s.mp.sim_tick += 1u32
 
     s.match_timer = gota.math.maxf(0.0, s.match_timer - dt)
     if s.match_timer <= 0.0 {
         s.commit_match_records()
         s.mode = MODE_POSTMATCH
         s.play_sfx(SFX_UI_CLICK, 0.85, 0.9, 0.0)
+        if s.is_mp_host() {
+            s.mp_broadcast_combat_event(CEV_MATCH_END, 0, 0, 0, 0, 0u8, gota.math.ZERO)
+            s.mp_send_lobby_state(.Broadcast)
+        }
         return
     }
 
@@ -642,19 +755,24 @@ pub fn State.step_sim(mut s: State, dt: f32) {
         State.step_pilot_timers(mut s.pilots[pid.to_u64()], dt)
     }
 
-    let (ldx, ldy) = s.input.consume_look()
-    let (pad_rx, pad_ry) = s.input.look_axes()
-    s.fps_cam.look(ldx + pad_rx * 1500.0 * dt, ldy + pad_ry * 1180.0 * dt, cam_cfg)
-    s.pilots[0].yaw = s.fps_cam.yaw
-    s.pilots[0].pitch = s.fps_cam.pitch
+    let local_paused = s.mode == MODE_PAUSED
+    if !local_paused {
+        let (ldx, ldy) = s.input.consume_look()
+        let (pad_rx, pad_ry) = s.input.look_axes()
+        s.fps_cam.look(ldx + pad_rx * 1500.0 * dt, ldy + pad_ry * 1180.0 * dt, cam_cfg)
+        s.pilots[0].yaw = s.fps_cam.yaw
+        s.pilots[0].pitch = s.fps_cam.pitch
+    } else {
+        let _ = s.input.consume_look()
+    }
 
     if s.pilots[0].alive {
-        let (mx, my) = s.input.move_axes()
+        let (mx, my) = if local_paused { (0.0f32, 0.0f32) } else { s.input.move_axes() }
         let fwd_h = gota.math.vec3(gota.math.sinf(s.pilots[0].yaw), 0.0, -gota.math.cosf(s.pilots[0].yaw))
         let right_h = gota.math.vec3(gota.math.cosf(s.pilots[0].yaw), 0.0, gota.math.sinf(s.pilots[0].yaw))
         let wish = fwd_h.scale(my).add(right_h.scale(mx))
-        let j_held = s.input.jump_held()
-        let j_press = s.input.jump_queued
+        let j_held = !local_paused && s.input.jump_held()
+        let j_press = !local_paused && s.input.jump_queued
         s.input.jump_queued = false
         let res = gota.physics.step_capsule_slices(
             mut s.pilots[0].body,
@@ -674,13 +792,13 @@ pub fn State.step_sim(mut s: State, dt: f32) {
         s.check_jumppads(0)
         if s.pilots[0].body.pos.y < ABYSS_Y_LIMIT {
             s.respawn_pilot_safe(0, cam_cfg)
-        } else if s.fire_held || s.fire_queued {
+        } else if !local_paused && (s.fire_held || s.fire_queued) {
             s.fire_queued = false
             let _ = s.fire_rocket(0)
         }
     } else {
         s.pilots[0].respawn_timer -= dt
-        let manual = s.input.jump_queued || s.fire_queued
+        let manual = !local_paused && (s.input.jump_queued || s.fire_queued)
         s.input.jump_queued = false
         s.fire_queued = false
         if manual || s.pilots[0].respawn_timer <= 0.0 {
@@ -691,46 +809,91 @@ pub fn State.step_sim(mut s: State, dt: f32) {
     s.fps_cam.step(s.pilots[0].eye(), s.pilots[0].body.vel, s.pilots[0].body.grounded != 0, cam_cfg, dt)
 
     let min_h = min_height_for_setting(s.min_height_idx)
+    let is_mp_host = s.is_mp_host()
     for pid in 1u32..pc {
         let idx = pid.to_u64()
-        if s.pilots[idx].alive {
-            let cmd = step_bot_ai(
-                mut s.bot_brains[idx],
-                pid,
-                s.pilots,
-                pc,
-                s.selected_arena,
-                s.vials,
-                nodes,
-                tris,
-                s.bot_skill,
-                min_h,
-                mut s.rng,
-                dt,
-            )
-            s.pilots[idx].yaw = cmd.desired_yaw
-            s.pilots[idx].pitch = cmd.desired_pitch
-            let bres = gota.physics.step_capsule_slices(
-                mut s.pilots[idx].body,
-                nodes,
-                tris,
-                cfg,
-                gota.physics.CapsuleInput { wish_dir: cmd.wish_dir, jump: cmd.jump, jump_held: false },
-                dt,
-            )
-            if bres.jumped {
-                s.play_spatial(SFX_JUMP, s.pilots[idx].body.pos, 0.42, 1.05)
+        let is_human_remote = is_mp_host && s.mp.slots[idx].occupied
+        if is_human_remote {
+            let ri = s.mp.remote_inputs[idx]
+            s.pilots[idx].is_bot = false
+            s.pilots[idx].yaw = ri.yaw
+            s.pilots[idx].pitch = ri.pitch
+            if s.pilots[idx].alive {
+                let fwd_h = gota.math.vec3(gota.math.sinf(ri.yaw), 0.0, -gota.math.cosf(ri.yaw))
+                let right_h = gota.math.vec3(gota.math.cosf(ri.yaw), 0.0, gota.math.sinf(ri.yaw))
+                let wish = fwd_h.scale(ri.move_y).add(right_h.scale(ri.move_x))
+                let jp = ri.jump_pressed
+                s.mp.remote_inputs[idx].jump_pressed = false
+                let rres = gota.physics.step_capsule_slices(
+                    mut s.pilots[idx].body,
+                    nodes,
+                    tris,
+                    cfg,
+                    gota.physics.CapsuleInput { wish_dir: wish, jump: jp, jump_held: ri.jump_held },
+                    dt,
+                )
+                if rres.jumped {
+                    s.play_spatial(SFX_JUMP, s.pilots[idx].body.pos, 0.42, 1.05)
+                }
+                s.check_jumppads(pid)
+                let fp = ri.fire_pressed
+                s.mp.remote_inputs[idx].fire_pressed = false
+                s.mp.remote_inputs[idx].respawn_pressed = false
+                if s.pilots[idx].body.pos.y < ABYSS_Y_LIMIT {
+                    s.respawn_pilot_safe(pid, cam_cfg)
+                } else if ri.fire_held || fp {
+                    let _ = s.fire_rocket(pid)
+                }
+            } else {
+                s.pilots[idx].respawn_timer -= dt
+                let manual_r = ri.respawn_pressed || ri.jump_pressed || ri.fire_pressed
+                s.mp.remote_inputs[idx].jump_pressed = false
+                s.mp.remote_inputs[idx].fire_pressed = false
+                s.mp.remote_inputs[idx].respawn_pressed = false
+                if manual_r || s.pilots[idx].respawn_timer <= 0.0 {
+                    s.respawn_pilot_safe(pid, cam_cfg)
+                }
             }
-            s.check_jumppads(pid)
-            if s.pilots[idx].body.pos.y < ABYSS_Y_LIMIT {
-                s.respawn_pilot_safe(pid, cam_cfg)
-            } else if cmd.fire {
-                let _ = s.fire_rocket(pid)
-            }
-        } else {
-            s.pilots[idx].respawn_timer -= dt
-            if s.pilots[idx].respawn_timer <= 0.0 {
-                s.respawn_pilot_safe(pid, cam_cfg)
+        } else if s.pilots[idx].is_bot {
+            if s.pilots[idx].alive {
+                let cmd = step_bot_ai(
+                    mut s.bot_brains[idx],
+                    pid,
+                    s.pilots,
+                    pc,
+                    s.selected_arena,
+                    s.vials,
+                    nodes,
+                    tris,
+                    s.bot_skill,
+                    min_h,
+                    mut s.rng,
+                    dt,
+                )
+                s.pilots[idx].yaw = cmd.desired_yaw
+                s.pilots[idx].pitch = cmd.desired_pitch
+                let bres = gota.physics.step_capsule_slices(
+                    mut s.pilots[idx].body,
+                    nodes,
+                    tris,
+                    cfg,
+                    gota.physics.CapsuleInput { wish_dir: cmd.wish_dir, jump: cmd.jump, jump_held: false },
+                    dt,
+                )
+                if bres.jumped {
+                    s.play_spatial(SFX_JUMP, s.pilots[idx].body.pos, 0.42, 1.05)
+                }
+                s.check_jumppads(pid)
+                if s.pilots[idx].body.pos.y < ABYSS_Y_LIMIT {
+                    s.respawn_pilot_safe(pid, cam_cfg)
+                } else if cmd.fire {
+                    let _ = s.fire_rocket(pid)
+                }
+            } else {
+                s.pilots[idx].respawn_timer -= dt
+                if s.pilots[idx].respawn_timer <= 0.0 {
+                    s.respawn_pilot_safe(pid, cam_cfg)
+                }
             }
         }
     }
@@ -909,9 +1072,102 @@ priv fn spawn_preset_ribbon(
 }
 
 pub fn State.apply_shot_preset(mut s: State, preset: u32) {
-    if preset == 0 || preset > 8 { return }
+    if preset == 0 || preset > 10 { return }
     s.menu_settings_open = false
     s.active_slider = -1
+    s.mp.demo_override = false
+    s.mp.toast_timer = 0.0
+    s.mp.toast_text = gota.net.EMPTY_BYTES64
+    if preset == 9 {
+        s.selected_arena = ARENA_VELODROME
+        s.game_mode = GAME_MULTIPLAYER
+        s.bot_skill = SKILL_PRO
+        s.min_height_idx = MINH_BRONZE
+        s.rebuild_bvh(ARENA_VELODROME)
+        s.mode = MODE_LOBBY
+        s.shot_preset = preset
+        s.mp.demo_override = true
+        s.mp.active = true
+        s.mp.bot_backfill = true
+        s.mp.local_slot = 0
+        s.mp.local_livery = LIVERY_CRIMSON
+        s.mp.demo_code = gota.net.FixedBytes64.from_str("GOTA-VELO7")
+        s.code_input.set_str("GOTA-VELO7")
+        s.mp.slots[0] = MpSlot { occupied: true, is_host: true, peer_id: 1u32, livery: LIVERY_CRIMSON, rtt_ms: 0u16, callsign: gota.net.FixedBytes32.from_str("ALPHA") }
+        s.mp.slots[1] = MpSlot { occupied: true, is_host: false, peer_id: 2u32, livery: LIVERY_COBALT, rtt_ms: 18u16, callsign: gota.net.FixedBytes32.from_str("BRAVO") }
+        s.mp.slots[2] = MpSlot { occupied: true, is_host: false, peer_id: 3u32, livery: LIVERY_EMERALD, rtt_ms: 31u16, callsign: gota.net.FixedBytes32.from_str("CHARLIE") }
+        s.mp.slots[3] = EMPTY_MP_SLOT
+        s.mp_set_toast("HOSTING 4P VELODROME  //  SHARE ROOM CODE OR OPEN 2ND TAB", 99.0)
+        return
+    }
+    if preset == 10 {
+        s.selected_arena = ARENA_VELODROME
+        s.game_mode = GAME_FFA
+        s.start_match()
+        s.game_mode = GAME_MULTIPLAYER
+        s.shot_preset = preset
+        s.mode = MODE_PLAYING
+        s.pilot_count = 4
+        s.match_timer = 134.0
+        s.mp.demo_override = true
+        s.mp.active = true
+        s.mp.local_slot = 0
+        s.mp.local_ping_ms = 22u16
+        s.mp.slots[0] = MpSlot { occupied: true, is_host: true, peer_id: 1u32, livery: LIVERY_CRIMSON, rtt_ms: 0u16, callsign: gota.net.FixedBytes32.from_str("ALPHA") }
+        s.mp.slots[1] = MpSlot { occupied: true, is_host: false, peer_id: 2u32, livery: LIVERY_COBALT, rtt_ms: 18u16, callsign: gota.net.FixedBytes32.from_str("BRAVO") }
+        s.mp.slots[2] = MpSlot { occupied: true, is_host: false, peer_id: 3u32, livery: LIVERY_EMERALD, rtt_ms: 26u16, callsign: gota.net.FixedBytes32.from_str("CHARLIE") }
+        s.mp.slots[3] = MpSlot { occupied: true, is_host: false, peer_id: 4u32, livery: LIVERY_AMBER, rtt_ms: 34u16, callsign: gota.net.FixedBytes32.from_str("DELTA") }
+        s.pilots[0].score = 18
+        s.pilots[1].score = 14
+        s.pilots[2].score = 11
+        s.pilots[3].score = 7
+        s.pilots[0].vials = 4
+        s.pilots[0].body.pos = gota.math.vec3(-1.2, 3.0, 9.2)
+        s.pilots[0].body.vel = gota.math.vec3(3.2, 2.0, -14.0)
+        s.pilots[0].body.grounded = 0
+        s.pilots[0].yaw = 0.04
+        s.pilots[0].pitch = 0.20
+        s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, s.settings.camera_config())
+        s.fps_cam.pitch = s.pilots[0].pitch
+
+        s.pilots[1].body.pos = gota.math.vec3(-4.2, 7.4, -2.5)
+        s.pilots[1].body.grounded = 0
+        s.pilots[1].air_blend = 1.0
+        s.pilots[1].yaw = 2.6
+
+        s.pilots[2].body.pos = gota.math.vec3(3.8, 6.2, -3.4)
+        s.pilots[2].body.grounded = 0
+        s.pilots[2].air_blend = 1.0
+        s.pilots[2].yaw = -2.4
+
+        s.pilots[3].body.pos = gota.math.vec3(0.4, 9.8, -8.2)
+        s.pilots[3].body.grounded = 0
+        s.pilots[3].air_blend = 1.0
+        s.pilots[3].yaw = 3.1
+
+        s.rockets[0] = Rocket {
+            active: true, owner: 0, overdrive: false, trail_idx: 0
+            pos: gota.math.vec3(-1.6, 5.4, 1.4)
+            vel: gota.math.vec3(-8.0, 8.0, -28.0)
+            fire_y: 3.0, age: 0.16
+        }
+        spawn_preset_ribbon(mut s.trails, gota.math.vec3(-1.4, 3.2, 6.8), gota.math.vec3(-1.6, 5.4, 1.4), 14, false)
+        s.rockets[1] = Rocket {
+            active: true, owner: 2, overdrive: true, trail_idx: 1
+            pos: gota.math.vec3(1.6, 7.8, -5.6)
+            vel: gota.math.vec3(-16.0, 6.0, -22.0)
+            fire_y: 6.2, age: 0.12
+        }
+        spawn_preset_ribbon(mut s.trails, gota.math.vec3(3.5, 6.4, -3.5), gota.math.vec3(1.6, 7.8, -5.6), 12, true)
+        s.vials[0] = VialDrop { active: true, pos: gota.math.vec3(2.4, 0.2, 1.2), vel: gota.math.ZERO, age: 0.0, spin: 0.7 }
+        let nodes = s.bvh_nodes[0..s.bvh_node_count]
+        let tris = s.bvh_tris[0..s.bvh_tri_count]
+        spawn_blood_decals(mut s.decals, nodes, tris, gota.math.vec3(-3.0, 2.2, -5.0), mut s.rng, 5)
+        spawn_blood_decals(mut s.decals, nodes, tris, gota.math.vec3(3.0, 2.2, -4.5), mut s.rng, 4)
+        s.push_killfeed(BANNER_SILVER, 2, 3, 2, 348)
+        s.push_killfeed(BANNER_GOLD, 0, 1, 4, 612)
+        return
+    }
     if preset == 5 || preset == 7 {
         s.selected_arena = ARENA_AMPHI_RING
         s.game_mode = GAME_FFA
@@ -1202,12 +1458,21 @@ priv fn State.handle_settings_click(mut s: State, px: f32, py: f32, is_pause: bo
             let b1 = b0 + pl.foot_bw + pl.foot_gap
             let b2 = b1 + pl.foot_bw + pl.foot_gap
             if px >= b0 && px <= b0 + pl.foot_bw {
-                s.start_match()
+                if s.is_mp_host() {
+                    s.mp_start_match()
+                } else if !s.is_mp_session() {
+                    s.start_match()
+                } else {
+                    s.mp_set_toast("ONLY HOST CAN RESTART", 2.5)
+                }
             } else if px >= b1 && px <= b1 + pl.foot_bw {
                 s.settings.reset_defaults()
                 s.sync_camera_fov()
                 s.play_sfx(SFX_UI_CLICK, 0.75, 0.96, 0.0)
             } else if px >= b2 && px <= b2 + pl.foot_bw {
+                if s.is_mp_session() {
+                    s.mp_leave_lobby()
+                }
                 s.mode = MODE_MENU
                 s.active_slider = -1
                 s.play_sfx(SFX_UI_CLICK, 0.75, 0.90, 0.0)
@@ -1288,6 +1553,12 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
             s.play_sfx(SFX_UI_CLICK, 0.72, 1.12, 0.0)
             return
         }
+        if px >= ml.p1_pill_x0 + ml.p1_pill_step * 2.0 && px <= ml.p1_pill_x0 + ml.p1_pill_step * 2.0 + ml.p1_pill_w {
+            s.game_mode = GAME_MULTIPLAYER
+            s.mode = MODE_LOBBY
+            s.play_sfx(SFX_UI_CLICK, 0.75, 1.18, 0.0)
+            return
+        }
         for i in 0u32..3u32 {
             let x0 = ml.sk_x0 + i.to_f32() * ml.sk_step
             if px >= x0 && px <= x0 + ml.sk_pill_w {
@@ -1307,6 +1578,98 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
     }
 }
 
+priv fn State.handle_lobby_click(mut s: State, px: f32, py: f32) {
+    let wf = s.width.to_f32()
+    let hf = s.height.to_f32()
+    let ll = compute_lobby_layout(wf, hf)
+
+    if px >= ll.back_x && px <= ll.back_x + ll.back_w && py >= ll.back_y && py <= ll.back_y + ll.back_h {
+        if s.is_mp_session() {
+            s.mp_leave_lobby()
+        }
+        s.code_input.focused = false
+        s.mode = MODE_MENU
+        s.play_sfx(SFX_UI_CLICK, 0.72, 0.90, 0.0)
+        return
+    }
+
+    if py >= ll.arena_y && py <= ll.arena_y + ll.arena_h {
+        if !s.is_mp_client() {
+            for i in 0u32..3u32 {
+                let ax = ll.arena_px0 + i.to_f32() * ll.arena_pstep
+                if px >= ax && px <= ax + ll.arena_pw {
+                    s.selected_arena = i
+                    s.rebuild_bvh(i)
+                    if s.is_mp_host() { s.mp.lobby_dirty = true }
+                    s.play_sfx(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
+                    return
+                }
+            }
+        }
+    }
+
+    if py >= ll.host_btn_y && py <= ll.host_btn_y + ll.host_btn_h {
+        if s.is_mp_session() {
+            if px >= ll.copy_btn_x && px <= ll.copy_btn_x + ll.copy_btn_w {
+                s.mp_copy_invite()
+                return
+            }
+            if px >= ll.leave_btn_x && px <= ll.leave_btn_x + ll.leave_btn_w {
+                s.mp_leave_lobby()
+                return
+            }
+        } else if px >= ll.host_btn_x && px <= ll.host_btn_x + ll.host_btn_w {
+            s.mp_host_lobby()
+            return
+        }
+    }
+
+    if py >= ll.input_y && py <= ll.input_y + ll.input_h {
+        if px >= ll.paste_x && px <= ll.paste_x + ll.paste_w {
+            s.net_out.request_clipboard()
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.06, 0.0)
+            return
+        }
+        if px >= ll.connect_x && px <= ll.connect_x + ll.connect_w && s.code_input.len > 0u32 {
+            let code = gota.net.FixedBytes192.from_bytes(s.code_input.buf, s.code_input.len.to_u64())
+            s.mp_join_lobby(code)
+            return
+        }
+    }
+
+    if py >= ll.liv_y && py <= ll.liv_y + ll.liv_h {
+        for i in 0u8..LIVERY_COUNT {
+            let sx = ll.liv_x0 + i.to_f32() * ll.liv_step
+            if px >= sx && px <= sx + ll.liv_w {
+                s.mp_set_livery(i)
+                s.play_sfx(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.06, 0.0)
+                return
+            }
+        }
+    }
+
+    if py >= ll.bf_y && py <= ll.bf_y + ll.bf_h && !s.is_mp_client() {
+        if px >= ll.bf_x && px <= ll.bf_x + ll.bf_w {
+            s.mp.bot_backfill = !s.mp.bot_backfill
+            if s.is_mp_host() { s.mp.lobby_dirty = true }
+            s.play_sfx(SFX_UI_CLICK, 0.72, if s.mp.bot_backfill { 1.12 } else { 0.94 }, 0.0)
+            return
+        }
+        if px >= ll.mh_x && px <= ll.mh_x + ll.mh_w {
+            s.min_height_idx = (s.min_height_idx + 1) % 3
+            if s.is_mp_host() { s.mp.lobby_dirty = true }
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.08, 0.0)
+            return
+        }
+    }
+
+    if px >= ll.lx && px <= ll.lx + ll.lw && py >= ll.start_y && py <= ll.start_y + ll.start_h {
+        if s.is_mp_host() {
+            s.mp_start_match()
+        }
+    }
+}
+
 priv fn State.handle_pause_click(mut s: State, px: f32, py: f32) {
     s.handle_settings_click(px, py, true)
 }
@@ -1314,12 +1677,21 @@ priv fn State.handle_pause_click(mut s: State, px: f32, py: f32) {
 priv fn State.handle_postmatch_click(mut s: State, px: f32, py: f32) {
     let wf = s.width.to_f32()
     let hf = s.height.to_f32()
-    let tl = compute_telemetry_layout(wf, hf, s.game_mode == GAME_FFA)
+    let tl = compute_telemetry_layout(wf, hf, s.game_mode == GAME_FFA || s.is_mp_session())
 
     if py >= tl.btn_y && py <= tl.btn_y + tl.btn_h {
         if px >= tl.rail_l && px <= tl.rail_l + tl.btn_w {
-            s.start_match()
+            if s.is_mp_host() {
+                s.mp_start_match()
+            } else if !s.is_mp_session() {
+                s.start_match()
+            } else {
+                s.mp_set_toast("WAITING FOR HOST REMATCH", 2.5)
+            }
         } else if px >= tl.rail_r - tl.btn_w && px <= tl.rail_r {
+            if s.is_mp_session() {
+                s.mp_leave_lobby()
+            }
             s.mode = MODE_MENU
             s.play_sfx(SFX_UI_CLICK, 0.75, 0.92, 0.0)
         }
@@ -1340,6 +1712,10 @@ pub fn State.step_frame(
     s.height = if height > 0 { height } else { 720 }
     s.sfx.advance(safe_dt)
 
+    if s.shot_preset == 0 {
+        s.mp_process_inbox()
+    }
+
     if s.input.consume_mute() {
         let _ = s.sfx.toggle_mute()
     }
@@ -1347,7 +1723,11 @@ pub fn State.step_frame(
     if s.shot_preset == 0 {
         if s.mode == MODE_PLAYING {
             if s.input.consume_restart() {
-                s.start_match()
+                if s.is_mp_host() {
+                    s.mp_start_match()
+                } else if !s.is_mp_session() {
+                    s.start_match()
+                }
             } else if s.input.consume_pause() {
                 s.mode = MODE_PAUSED
                 s.fire_held = false
@@ -1359,7 +1739,11 @@ pub fn State.step_frame(
                 s.sim_accum += safe_dt
                 let sub: u32 = 0
                 while s.sim_accum >= FIXED_DT && sub < MAX_SIM_SUBSTEPS {
-                    s.step_sim(FIXED_DT)
+                    if s.is_mp_client() {
+                        s.mp_step_client_sim(FIXED_DT)
+                    } else {
+                        s.step_sim(FIXED_DT)
+                    }
                     s.sim_accum -= FIXED_DT
                     sub += 1
                     if s.mode != MODE_PLAYING { break }
@@ -1367,17 +1751,39 @@ pub fn State.step_frame(
             }
         } else if s.mode == MODE_PAUSED {
             if s.input.consume_restart() {
-                s.start_match()
+                if s.is_mp_host() {
+                    s.mp_start_match()
+                } else if !s.is_mp_session() {
+                    s.start_match()
+                }
             } else if s.input.consume_pause() {
+                if s.is_mp_session() {
+                    s.mp_leave_lobby()
+                }
                 s.mode = MODE_MENU
                 s.active_slider = -1
                 s.play_sfx(SFX_UI_CLICK, 0.72, 0.88, 0.0)
+            } else if s.is_mp_session() {
+                s.elapsed += safe_dt
+                s.sim_accum += safe_dt
+                let sub: u32 = 0
+                while s.sim_accum >= FIXED_DT && sub < MAX_SIM_SUBSTEPS {
+                    if s.is_mp_client() {
+                        s.mp_step_client_sim(FIXED_DT)
+                    } else {
+                        s.step_sim(FIXED_DT)
+                    }
+                    s.sim_accum -= FIXED_DT
+                    sub += 1
+                    if s.mode != MODE_PAUSED { break }
+                }
             }
         } else {
             s.elapsed += safe_dt
             let _ = s.input.consume_restart()
             let _ = s.input.consume_pause()
         }
+        s.mp_step_post_sim(safe_dt)
     }
 
     s.sync_camera_fov()
@@ -1386,9 +1792,11 @@ pub fn State.step_frame(
     let w = gota.render.CmdWriter.new()
     w.emit_audio_mute(mut cmd, s.sfx.muted)
     emit_world_scene(s, s.width, s.height, mut w, mut cmd, mut data, mut idx)
-    emit_hud(s, s.width, s.height, mut w, mut cmd, mut data)
+    emit_hud(mut s, s.width, s.height, mut w, mut cmd, mut data)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut s.sfx)
     let _ = w.emit_loop_bank(mut cmd, mut data, s.loops)
+    s.ui_ptr.pressed = false
+    s.ui_ptr.released = false
     w.cmd_len.to_u32()
 }
 
@@ -1517,7 +1925,7 @@ pub fn State.on_key_press(mut s: State, code: u32, mods: u32) {
             s.rebuild_bvh(s.selected_arena)
             s.play_sfx(SFX_UI_CLICK, 0.72, 1.08, 0.0)
         } else if code == 102 || code == 70 {
-            s.game_mode = if s.game_mode == GAME_DUEL { GAME_FFA } else { GAME_DUEL }
+            s.game_mode = (s.game_mode + 1) % 3
             s.play_sfx(SFX_UI_CLICK, 0.72, 1.12, 0.0)
         } else if code == 98 || code == 66 {
             s.bot_skill = (s.bot_skill + 1) % 3
@@ -1525,6 +1933,23 @@ pub fn State.on_key_press(mut s: State, code: u32, mods: u32) {
         } else if code == 104 || code == 72 {
             s.min_height_idx = (s.min_height_idx + 1) % 3
             s.play_sfx(SFX_UI_CLICK, 0.72, 1.10, 0.0)
+        }
+    } else if s.mode == MODE_LOBBY {
+        if s.code_input.focused {
+            let _ = s.code_input.handle_key(code, mods, true)
+            return
+        }
+        if code == KEY_CODE_ESC {
+            if s.is_mp_session() { s.mp_leave_lobby() }
+            s.mode = MODE_MENU
+            s.play_sfx(SFX_UI_CLICK, 0.72, 0.90, 0.0)
+        } else if code == KEY_CODE_ENTER {
+            if s.is_mp_host() {
+                s.mp_start_match()
+            } else if !s.is_mp_session() && s.code_input.len > 0u32 {
+                let c = gota.net.FixedBytes192.from_bytes(s.code_input.buf, s.code_input.len.to_u64())
+                s.mp_join_lobby(c)
+            }
         }
     } else if s.mode == MODE_PAUSED {
         if code == KEY_CODE_UP {
@@ -1552,8 +1977,13 @@ pub fn State.on_key_press(mut s: State, code: u32, mods: u32) {
         }
     } else if s.mode == MODE_POSTMATCH {
         if code == KEY_CODE_ENTER || code == 32 {
-            s.start_match()
+            if s.is_mp_host() {
+                s.mp_start_match()
+            } else if !s.is_mp_session() {
+                s.start_match()
+            }
         } else if code == KEY_CODE_ESC {
+            if s.is_mp_session() { s.mp_leave_lobby() }
             s.mode = MODE_MENU
             s.play_sfx(SFX_UI_CLICK, 0.72, 0.92, 0.0)
         }
@@ -1563,6 +1993,15 @@ pub fn State.on_key_press(mut s: State, code: u32, mods: u32) {
 pub fn State.on_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel: f32) {
     let _ = wheel
     if !is_finite_f32(x) || !is_finite_f32(y) { return }
+    s.ui_ptr.x = x
+    s.ui_ptr.y = y
+    if kind == 2 && button == 0 {
+        s.ui_ptr.down = true
+        s.ui_ptr.pressed = true
+    } else if kind == 3 && button == 0 {
+        s.ui_ptr.down = false
+        s.ui_ptr.released = true
+    }
     if s.mode == MODE_PLAYING {
         if kind == 2 && button == 0 {
             s.fire_held = true
@@ -1579,6 +2018,8 @@ pub fn State.on_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wh
     } else if kind == 2 && button == 0 {
         if s.mode == MODE_MENU {
             s.handle_menu_click(x, y)
+        } else if s.mode == MODE_LOBBY {
+            s.handle_lobby_click(x, y)
         } else if s.mode == MODE_PAUSED {
             s.handle_pause_click(x, y)
         } else if s.mode == MODE_POSTMATCH {
@@ -1592,7 +2033,13 @@ pub fn State.wants_lock(s: State) -> bool {
 }
 
 pub fn State.set_game_mode_value(mut s: State, gm: u32) {
-    s.game_mode = if gm == GAME_FFA { GAME_FFA } else { GAME_DUEL }
+    if gm == GAME_MULTIPLAYER {
+        s.game_mode = GAME_MULTIPLAYER
+    } else if gm == GAME_FFA {
+        s.game_mode = GAME_FFA
+    } else {
+        s.game_mode = GAME_DUEL
+    }
 }
 
 pub fn State.load_settings_validated(
@@ -1785,5 +2232,68 @@ pub fn get_bot_score(s: State) -> i32 {
 
 @export("hemorush_get_vials")
 pub fn get_vials(s: State) -> u32 {
-    s.pilots[0].vials
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot.to_u64() } else { 0u64 }
+    s.pilots[lslot].vials
+}
+
+@export("hemorush_net_in_capacity")
+pub fn net_in_capacity() -> u32 {
+    gota.net.NET_WIRE_IN_CAP
+}
+
+@export("hemorush_net_out_capacity")
+pub fn net_out_capacity() -> u32 {
+    gota.net.NET_WIRE_OUT_CAP
+}
+
+@export("hemorush_net_apply")
+pub fn net_apply(mut s: State, in_buf: [u8]) {
+    let _ = s.net_in.decode_wire(in_buf, in_buf.len)
+}
+
+@export("hemorush_net_drain")
+pub fn net_drain(mut s: State, mut out_buf: [u8]) -> u32 {
+    let (n, _) = s.net_out.encode_wire(mut out_buf)
+    s.net_out.clear()
+    n
+}
+
+@export("hemorush_get_mp_humans")
+pub fn get_mp_humans(s: State) -> u32 {
+    s.mp_human_count()
+}
+
+@export("hemorush_get_ping_ms")
+pub fn get_ping_ms(s: State) -> u32 {
+    s.mp.local_ping_ms.to_u32()
+}
+
+@export("hemorush_is_mp")
+pub fn is_mp(s: State) -> u32 {
+    if s.is_mp_session() { 1u32 } else { 0u32 }
+}
+
+@export("hemorush_mp_host")
+pub fn mp_host_ffi(mut s: State) {
+    s.mp_host_lobby()
+}
+
+@export("hemorush_mp_start")
+pub fn mp_start_ffi(mut s: State) {
+    s.mp_start_match()
+}
+
+@export("hemorush_paste_code")
+pub fn paste_code_ffi(mut s: State, bytes: [u8]) {
+    if s.mode == MODE_LOBBY {
+        s.code_input.clear()
+        let _ = s.code_input.paste_bytes(bytes, bytes.len)
+    }
+}
+
+@export("hemorush_set_callsign")
+pub fn set_callsign_ffi(mut s: State, bytes: [u8]) {
+    if bytes.len > 0u64 {
+        s.mp.local_name = gota.net.FixedBytes32.from_bytes(bytes, bytes.len)
+    }
 }

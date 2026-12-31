@@ -81,6 +81,14 @@ pub shareable extern service WindowSys {
     @indirect fn x_undefine_cursor(fp: u64, dpy: u64, win: u64) -> i32
     @indirect fn x_free_cursor(fp: u64, dpy: u64, cursor: u64) -> i32
     @indirect fn x_free_pixmap(fp: u64, dpy: u64, pixmap: u64) -> i32
+    @indirect fn x_set_selection_owner(fp: u64, dpy: u64, selection: u64, owner: u64, time: u64) -> i32
+    @indirect fn x_get_selection_owner(fp: u64, dpy: u64, selection: u64) -> u64
+    @indirect fn x_convert_selection(fp: u64, dpy: u64, selection: u64, target: u64, property: u64, requestor: u64, time: u64) -> i32
+    @indirect fn x_change_property(fp: u64, dpy: u64, win: u64, property: u64, typ: u64, format: i32, mode: i32, data: u64, nelements: i32) -> i32
+    @indirect fn x_get_window_property(fp: u64, dpy: u64, win: u64, property: u64, long_offset: i64, long_length: i64, delete: i32, req_type: u64, mut actual_type: u64, mut actual_format: i32, mut nitems: u64, mut bytes_after: u64, mut prop: u64) -> i32
+    @indirect fn x_send_event(fp: u64, dpy: u64, win: u64, propagate: i32, event_mask: i64, ev: u64) -> i32
+    @indirect fn x_check_typed_window_event(fp: u64, dpy: u64, win: u64, ev_type: i32, ev: u64) -> i32
+    @indirect fn x_free(fp: u64, data: u64) -> i32
 
     @indirect fn xi_query_version(fp: u64, dpy: u64, mut major: i32, mut minor: i32) -> i32
     @indirect fn xi_select_events(fp: u64, dpy: u64, win: u64, mut masks: XIEventMask, num_masks: i32) -> i32

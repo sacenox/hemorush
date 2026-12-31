@@ -53,6 +53,13 @@ pub const ARENA_COUNT: u32 = 3
 
 pub const GAME_DUEL: u32 = 0
 pub const GAME_FFA: u32 = 1
+pub const GAME_MULTIPLAYER: u32 = 2
+
+pub const LIVERY_CRIMSON: u8 = 0
+pub const LIVERY_COBALT: u8 = 1
+pub const LIVERY_EMERALD: u8 = 2
+pub const LIVERY_AMBER: u8 = 3
+pub const LIVERY_COUNT: u8 = 4
 
 pub const ASSET_FLOOR: u32 = 0
 pub const ASSET_FLOOR_STRIPE: u32 = 1
@@ -104,6 +111,7 @@ pub const MODE_MENU: u32 = 0
 pub const MODE_PLAYING: u32 = 1
 pub const MODE_POSTMATCH: u32 = 2
 pub const MODE_PAUSED: u32 = 3
+pub const MODE_LOBBY: u32 = 4
 
 pub const SKILL_ROOKIE: u32 = 0
 pub const SKILL_PRO: u32 = 1
@@ -127,6 +135,8 @@ pub const KEY_CODE_LEFT: u32 = 258
 pub const KEY_CODE_RIGHT: u32 = 259
 pub const KEY_CODE_ENTER: u32 = 260
 pub const KEY_CODE_ESC: u32 = 261
+pub const KEY_CODE_TAB: u32 = 262
+pub const KEY_CODE_BACKSPACE: u32 = 263
 
 pub const RECORD_MAX_SCORE: i32 = 9999
 pub const RECORD_MAX_HEIGHT_U: i32 = 10000

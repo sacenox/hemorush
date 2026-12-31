@@ -655,3 +655,137 @@ test "HostCli, resolve_asset_dir, load_wav_cues, dump_framebuffer_png, xdg_state
         }
     }
 }
+
+test "native_host cli parses networking flags and lan room codes round-trip" {
+    let args = ["--host", "--join", "GOTA-TEST123456", "--port", "41234", "--name", "Vega", "--display", "headless"]
+    let cli = HostCli.parse(args)?
+    assert cli.host
+    assert cli.join == "GOTA-TEST123456"
+    assert cli.startup_invite() == "GOTA-TEST123456"
+    assert cli.bind_port == 41234u16
+    assert cli.player_name == "Vega"
+    assert cli.display == .Headless
+
+    let ip = std.sys.Ipv4Addr.from_octets([192u8, 168u8, 1u8, 42u8])
+    let code = encode_lan_code(ip, 41234u16)
+    assert code.starts_with("GOTA-")
+    match decode_lan_code(code) {
+        .Some(addr) => {
+            assert addr.port() == 41234u16
+            assert addr.text() == "192.168.1.42:41234"
+        }
+        .None => assert false
+    }
+    match decode_lan_code("gota://join/$code") {
+        .Some(addr) => assert addr.text() == "192.168.1.42:41234"
+        .None => assert false
+    }
+    match decode_lan_code("127.0.0.1:45678") {
+        .Some(addr) => assert addr.port() == 45678u16
+        .None => assert false
+    }
+}
+
+priv fn wait_brief_ns(dur_ns: u64) {
+    let start = std.perf.now_ns()
+    while std.perf.now_ns() - start < dur_ns {}
+}
+
+test "native_host lan transport exchanges reliable, unreliable, rtt, and clean disconnect over localhost sockets" {
+    provide { std.sys.Net.Live } {
+        let host = NetTransport.new_lan(LanConfig.localhost(0u16))
+        let client = NetTransport.new_lan(LanConfig.localhost(0u16))
+        let h_in = gota.net.NetInbox.new()
+        let h_out = gota.net.NetOutbox.new()
+        let c_in = gota.net.NetInbox.new()
+        let c_out = gota.net.NetOutbox.new()
+
+        h_out.host_lobby(4u8, gota.net.FixedBytes32.from_str("HostA"), gota.net.FixedBytes128.from_str("hub"))
+        host.flush(h_out)
+        h_out.clear()
+        host.poll(mut h_in)
+        assert h_in.state() is .Hosting
+        let code = host.room_code()
+        assert code.starts_with("GOTA-")
+
+        client.set_startup_invite(code)
+        client.poll(mut c_in)
+        let invite = c_in.consume_startup_invite()
+        c_out.join_lobby(invite, gota.net.FixedBytes32.from_str("GuestB"))
+        client.flush(c_out)
+        c_out.clear()
+
+        let connected = false
+        for _ in 0u32..40u32 {
+            host.poll(mut h_in)
+            client.poll(mut c_in)
+            if c_in.state() is .Connected && h_in.player_count == 2u8 {
+                connected = true
+                break
+            }
+            wait_brief_ns(2_000_000u64)
+        }
+        assert connected
+
+        let rel_msg = [0x10u8, 0x03u8, 0x05u8, 0x09u8]
+        c_out.send_packet(.Host, .Reliable, rel_msg, 4u64)
+        client.flush(c_out)
+        c_out.clear()
+
+        let unrel_msg = [0x20u8, 0x44u8, 0x55u8, 0x66u8]
+        h_out.send_packet(.Broadcast, .Unreliable, unrel_msg, 4u64)
+        host.flush(h_out)
+        h_out.clear()
+
+        let host_got_rel = false
+        let client_got_unrel = false
+        let saw_rtt = false
+        for _ in 0u32..60u32 {
+            host.poll(mut h_in)
+            client.poll(mut c_in)
+            for p in 0u64..h_in.packet_count.to_u64() {
+                let pkt = h_in.packets[p]
+                if pkt.channel() is .Reliable {
+                    let b = [0u8; 8]
+                    if h_in.read_packet(pkt, mut b) == 4u32 && b[0] == 0x10u8 && b[3] == 0x09u8 {
+                        host_got_rel = true
+                    }
+                }
+            }
+            for p in 0u64..c_in.packet_count.to_u64() {
+                let pkt = c_in.packets[p]
+                if pkt.channel() is .Unreliable {
+                    let b = [0u8; 8]
+                    if c_in.read_packet(pkt, mut b) == 4u32 && b[0] == 0x20u8 && b[3] == 0x66u8 {
+                        client_got_unrel = true
+                    }
+                }
+            }
+            if c_in.peer_rtt_ms(1u32) > 0u16 {
+                saw_rtt = true
+            }
+            if host_got_rel && client_got_unrel && saw_rtt {
+                break
+            }
+            wait_brief_ns(5_000_000u64)
+        }
+        assert host_got_rel
+        assert client_got_unrel
+        assert saw_rtt
+
+        NetTransport.close(move host)
+        let saw_host_drop = false
+        for _ in 0u32..40u32 {
+            client.poll(mut c_in)
+            for i in 0u64..c_in.event_count.to_u64() {
+                if c_in.event(i) is .HostDisconnected {
+                    saw_host_drop = true
+                }
+            }
+            if saw_host_drop { break }
+            wait_brief_ns(2_000_000u64)
+        }
+        assert saw_host_drop
+        NetTransport.close(move client)
+    }
+}

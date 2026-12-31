@@ -356,21 +356,23 @@ pub fn sorted_standings(pilots: [Pilot; 4], pilot_count: u32) -> [u32; 4] {
     order
 }
 
-pub fn player_rank(pilots: [Pilot; 4], pilot_count: u32) -> u32 {
+pub fn player_rank_for(pilots: [Pilot; 4], pilot_count: u32, local_slot: u32) -> u32 {
     let order = sorted_standings(pilots, pilot_count)
     let n = if pilot_count > 4 { 4u64 } else { pilot_count.to_u64() }
     for i in 0u64..n {
-        if order[i] == 0 { return (i + 1).to_u32() }
+        if order[i] == local_slot { return (i + 1).to_u32() }
     }
     1
 }
 
-pub fn player_won_match(pilots: [Pilot; 4], pilot_count: u32, game_mode: u32) -> bool {
-    let p0 = pilots[0]
-    if game_mode == GAME_FFA {
+pub fn player_won_match_for(pilots: [Pilot; 4], pilot_count: u32, game_mode: u32, local_slot: u32) -> bool {
+    let slot = if local_slot < 4 { local_slot } else { 0u32 }
+    let p0 = pilots[slot.to_u64()]
+    if game_mode == GAME_FFA || game_mode == GAME_MULTIPLAYER {
         let pc = if pilot_count > 4 { 4u32 } else { pilot_count }
         if p0.score <= 0 { return false }
-        for j in 1u32..pc {
+        for j in 0u32..pc {
+            if j == slot { continue }
             let r = pilots[j.to_u64()]
             if r.score > p0.score { return false }
             if r.score == p0.score {
