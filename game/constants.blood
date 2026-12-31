@@ -95,6 +95,7 @@ pub const SFX_JUMPPAD: u32 = 12
 pub const SFX_JUMP: u32 = 13
 pub const SFX_LAND: u32 = 14
 pub const SFX_UI_CLICK: u32 = 15
+pub const SFX_MUSIC_LOOP: u32 = 16
 
 pub const SHADING_ARENA: f32 = gota.render.SHADING_CUSTOM_0
 pub const SHADING_ACTOR: f32 = gota.render.SHADING_CUSTOM_1

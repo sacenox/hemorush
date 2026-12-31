@@ -1,6 +1,7 @@
 import { bootGame } from './shell.js';
 
 const STORAGE_KEY = 'hemorush_records_v1';
+const SETTINGS_STORAGE_KEY = 'hemorush_settings_v1';
 
 window.addEventListener('unhandledrejection', e => {
   if (e && e.reason && e.reason.name === 'SecurityError') {
@@ -25,6 +26,7 @@ const AUDIO_CUES = [
   './audio/jump.wav',
   './audio/land.wav',
   './audio/ui_click.wav',
+  './audio/soundtrack.mp3',
 ];
 
 const TEXTURES = {
@@ -176,6 +178,8 @@ const SHOT_IDS = {
   'midair-gib': 4,
   'arena-select': 5,
   'telemetry-slip': 6,
+  settings: 7,
+  pause: 8,
 };
 
 function sanitizeInt(val, maxVal) {
@@ -184,35 +188,76 @@ function sanitizeInt(val, maxVal) {
   return val;
 }
 
+function sanitizeFloat(val, lo, hi, fallback) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(lo, Math.min(hi, val));
+}
+
 const persistence = {
   load(blood, statePtr) {
-    if (typeof blood.hemorush_load_records !== 'function') return;
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw || raw.length > 512) return;
-      const obj = JSON.parse(raw);
-      if (!obj || typeof obj !== 'object') return;
-      const bestScore = sanitizeInt(obj.bestScore, 9999);
-      const bestHeight = sanitizeInt(obj.bestHeight, 10000);
-      const bestMidairs = sanitizeInt(obj.bestMidairs, 999);
-      const matchesWon = sanitizeInt(obj.matchesWon, 99999);
-      blood.hemorush_load_records(statePtr, bestScore, bestHeight, bestMidairs >>> 0, matchesWon >>> 0);
-    } catch {}
+    if (typeof blood.hemorush_load_records === 'function') {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw && raw.length <= 512) {
+          const obj = JSON.parse(raw);
+          if (obj && typeof obj === 'object') {
+            const bestScore = sanitizeInt(obj.bestScore, 9999);
+            const bestHeight = sanitizeInt(obj.bestHeight, 10000);
+            const bestMidairs = sanitizeInt(obj.bestMidairs, 999);
+            const matchesWon = sanitizeInt(obj.matchesWon, 99999);
+            blood.hemorush_load_records(statePtr, bestScore, bestHeight, bestMidairs >>> 0, matchesWon >>> 0);
+          }
+        }
+      } catch {}
+    }
+    if (typeof blood.hemorush_load_settings === 'function') {
+      try {
+        const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+        if (raw && raw.length <= 512) {
+          const obj = JSON.parse(raw);
+          if (obj && typeof obj === 'object') {
+            const sensitivity = sanitizeFloat(obj.sensitivity, 0.2, 3.0, 1.0);
+            const fovDeg = sanitizeFloat(obj.fovDeg, 85.0, 120.0, 105.0);
+            const musicVol = sanitizeFloat(obj.musicVol, 0.0, 1.0, 0.55);
+            const sfxVol = sanitizeFloat(obj.sfxVol, 0.0, 1.0, 1.0);
+            const invertY = obj.invertY === true || obj.invertY === 1 ? 1 : 0;
+            blood.hemorush_load_settings(statePtr, sensitivity, fovDeg, musicVol, sfxVol, invertY >>> 0);
+          }
+        }
+      } catch {}
+    }
   },
   isDirty(blood, statePtr) {
-    return typeof blood.hemorush_records_dirty === 'function' && blood.hemorush_records_dirty(statePtr) !== 0;
+    const recDirty = typeof blood.hemorush_records_dirty === 'function' && blood.hemorush_records_dirty(statePtr) !== 0;
+    const setDirty = typeof blood.hemorush_settings_dirty === 'function' && blood.hemorush_settings_dirty(statePtr) !== 0;
+    return recDirty || setDirty;
   },
   save(blood, statePtr) {
-    try {
-      const payload = {
-        bestScore: sanitizeInt(blood.hemorush_get_best_score?.(statePtr), 9999),
-        bestHeight: sanitizeInt(blood.hemorush_get_best_height?.(statePtr), 10000),
-        bestMidairs: sanitizeInt(blood.hemorush_get_best_midairs?.(statePtr), 999),
-        matchesWon: sanitizeInt(blood.hemorush_get_matches_won?.(statePtr), 99999),
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-      blood.hemorush_clear_records_dirty?.(statePtr);
-    } catch {}
+    if (typeof blood.hemorush_records_dirty === 'function' && blood.hemorush_records_dirty(statePtr) !== 0) {
+      try {
+        const payload = {
+          bestScore: sanitizeInt(blood.hemorush_get_best_score?.(statePtr), 9999),
+          bestHeight: sanitizeInt(blood.hemorush_get_best_height?.(statePtr), 10000),
+          bestMidairs: sanitizeInt(blood.hemorush_get_best_midairs?.(statePtr), 999),
+          matchesWon: sanitizeInt(blood.hemorush_get_matches_won?.(statePtr), 99999),
+        };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        blood.hemorush_clear_records_dirty?.(statePtr);
+      } catch {}
+    }
+    if (typeof blood.hemorush_settings_dirty === 'function' && blood.hemorush_settings_dirty(statePtr) !== 0) {
+      try {
+        const payload = {
+          sensitivity: sanitizeFloat(blood.hemorush_get_sensitivity?.(statePtr), 0.2, 3.0, 1.0),
+          fovDeg: sanitizeFloat(blood.hemorush_get_fov_deg?.(statePtr), 85.0, 120.0, 105.0),
+          musicVol: sanitizeFloat(blood.hemorush_get_music_vol?.(statePtr), 0.0, 1.0, 0.55),
+          sfxVol: sanitizeFloat(blood.hemorush_get_sfx_vol?.(statePtr), 0.0, 1.0, 1.0),
+          invertY: (blood.hemorush_get_invert_y?.(statePtr) || 0) !== 0,
+        };
+        window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
+        blood.hemorush_clear_settings_dirty?.(statePtr);
+      } catch {}
+    }
   },
 };
 
@@ -225,7 +270,7 @@ function parseQueryParams() {
       shotId = SHOT_IDS[shotRaw];
     } else {
       const n = Number(shotRaw);
-      if (Number.isInteger(n) && n > 0 && n <= 6) shotId = n;
+      if (Number.isInteger(n) && n > 0 && n <= 8) shotId = n;
     }
   }
   const arenaRaw = params.get('arena');
@@ -295,6 +340,15 @@ bootGame({
           blood.hemorush_set_game_mode(statePtr, val >>> 0);
         }
       },
+      setSettings(opts = {}) {
+        if (typeof blood.hemorush_load_settings !== 'function') return;
+        const sensitivity = sanitizeFloat(opts.sensitivity ?? blood.hemorush_get_sensitivity?.(statePtr), 0.2, 3.0, 1.0);
+        const fovDeg = sanitizeFloat(opts.fovDeg ?? blood.hemorush_get_fov_deg?.(statePtr), 85.0, 120.0, 105.0);
+        const musicVol = sanitizeFloat(opts.musicVol ?? blood.hemorush_get_music_vol?.(statePtr), 0.0, 1.0, 0.55);
+        const sfxVol = sanitizeFloat(opts.sfxVol ?? blood.hemorush_get_sfx_vol?.(statePtr), 0.0, 1.0, 1.0);
+        const invertY = opts.invertY !== undefined ? (opts.invertY ? 1 : 0) : (blood.hemorush_get_invert_y?.(statePtr) || 0);
+        blood.hemorush_load_settings(statePtr, sensitivity, fovDeg, musicVol, sfxVol, invertY >>> 0);
+      },
       getStats() {
         return {
           mode: blood.hemorush_get_mode ? blood.hemorush_get_mode(statePtr) : 0,
@@ -305,6 +359,11 @@ bootGame({
           wantsLock: blood.hemorush_wants_pointer_lock ? blood.hemorush_wants_pointer_lock(statePtr) : 0,
           isMuted: blood.hemorush_is_muted ? blood.hemorush_is_muted(statePtr) : 0,
           bestScore: blood.hemorush_get_best_score ? blood.hemorush_get_best_score(statePtr) : 0,
+          sensitivity: blood.hemorush_get_sensitivity ? blood.hemorush_get_sensitivity(statePtr) : 1.0,
+          fovDeg: blood.hemorush_get_fov_deg ? blood.hemorush_get_fov_deg(statePtr) : 105.0,
+          musicVol: blood.hemorush_get_music_vol ? blood.hemorush_get_music_vol(statePtr) : 0.55,
+          sfxVol: blood.hemorush_get_sfx_vol ? blood.hemorush_get_sfx_vol(statePtr) : 1.0,
+          invertY: blood.hemorush_get_invert_y ? blood.hemorush_get_invert_y(statePtr) !== 0 : false,
         };
       },
     };

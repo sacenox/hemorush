@@ -1,0 +1,242 @@
+namespace hemorush
+
+pub const BASE_LOOK_SENS_RAD: f32 = 0.0014
+pub const SENS_MIN: f32 = 0.20
+pub const SENS_MAX: f32 = 3.00
+pub const SENS_DEFAULT: f32 = 1.00
+pub const SENS_STEP: f32 = 0.05
+
+pub const FOV_MIN_DEG: f32 = 85.0
+pub const FOV_MAX_DEG: f32 = 120.0
+pub const FOV_DEFAULT_DEG: f32 = 105.0
+pub const FOV_STEP_DEG: f32 = 5.0
+pub const FOV_REF_ASPECT: f32 = 16.0 / 9.0
+
+pub const VOL_MIN: f32 = 0.0
+pub const VOL_MAX: f32 = 1.0
+pub const MUSIC_VOL_DEFAULT: f32 = 0.55
+pub const SFX_VOL_DEFAULT: f32 = 1.00
+pub const VOL_STEP: f32 = 0.05
+
+pub const MUSIC_DUCK_FACTOR: f32 = 0.32
+pub const OVERDRIVE_MUSIC_PITCH: f32 = 1.04
+
+pub const SETTINGS_ROW_SENS: u32 = 0
+pub const SETTINGS_ROW_FOV: u32 = 1
+pub const SETTINGS_ROW_MUSIC: u32 = 2
+pub const SETTINGS_ROW_SFX: u32 = 3
+pub const SETTINGS_ROW_INVERT_Y: u32 = 4
+pub const SETTINGS_ROW_COUNT: u32 = 5
+
+@repr(C)
+@derive(Copy)
+pub struct Settings {
+    pub sensitivity: f32
+    pub fov_deg: f32
+    pub music_vol: f32
+    pub sfx_vol: f32
+    pub invert_y: bool
+    pub dirty: bool
+}
+
+pub const DEFAULT_SETTINGS: Settings = Settings {
+    sensitivity: SENS_DEFAULT
+    fov_deg: FOV_DEFAULT_DEG
+    music_vol: MUSIC_VOL_DEFAULT
+    sfx_vol: SFX_VOL_DEFAULT
+    invert_y: false
+    dirty: false
+}
+
+pub fn sanitize_setting_f32(val: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
+    if !is_finite_f32(val) { return fallback }
+    gota.math.clampf(val, lo, hi)
+}
+
+pub fn quantize_step(val: f32, lo: f32, hi: f32, step: f32) -> f32 {
+    let clamped = gota.math.clampf(val, lo, hi)
+    if !(step > 1.0e-5) { return clamped }
+    let steps = gota.math.floorf((clamped - lo) / step + 0.5)
+    gota.math.clampf(lo + steps * step, lo, hi)
+}
+
+pub fn hfov_deg_to_vfov_rad(hfov_deg: f32) -> f32 {
+    let deg = sanitize_setting_f32(hfov_deg, FOV_MIN_DEG, FOV_MAX_DEG, FOV_DEFAULT_DEG)
+    let half_h = deg * gota.math.DEG_TO_RAD * 0.5
+    2.0 * gota.math.atan2f(gota.math.tanf(half_h), FOV_REF_ASPECT)
+}
+
+pub fn Settings.camera_config(st: Settings) -> gota.camera.FpsCameraConfig {
+    let cfg = gota.camera.DEFAULT_FPS_CAMERA_CONFIG
+    let sens = sanitize_setting_f32(st.sensitivity, SENS_MIN, SENS_MAX, SENS_DEFAULT)
+    let sens_rad = BASE_LOOK_SENS_RAD * sens
+    cfg.fov_rad = hfov_deg_to_vfov_rad(st.fov_deg)
+    cfg.look_yaw_sens = sens_rad
+    cfg.look_pitch_sens = if st.invert_y { -sens_rad } else { sens_rad }
+    cfg
+}
+
+pub fn Settings.load_validated(
+    mut st: Settings,
+    sens: f32,
+    fov_deg: f32,
+    music_vol: f32,
+    sfx_vol: f32,
+    invert_y: u32,
+) {
+    st.sensitivity = quantize_step(
+        sanitize_setting_f32(sens, SENS_MIN, SENS_MAX, SENS_DEFAULT),
+        SENS_MIN,
+        SENS_MAX,
+        SENS_STEP,
+    )
+    st.fov_deg = quantize_step(
+        sanitize_setting_f32(fov_deg, FOV_MIN_DEG, FOV_MAX_DEG, FOV_DEFAULT_DEG),
+        FOV_MIN_DEG,
+        FOV_MAX_DEG,
+        1.0,
+    )
+    st.music_vol = quantize_step(
+        sanitize_setting_f32(music_vol, VOL_MIN, VOL_MAX, MUSIC_VOL_DEFAULT),
+        VOL_MIN,
+        VOL_MAX,
+        VOL_STEP,
+    )
+    st.sfx_vol = quantize_step(
+        sanitize_setting_f32(sfx_vol, VOL_MIN, VOL_MAX, SFX_VOL_DEFAULT),
+        VOL_MIN,
+        VOL_MAX,
+        VOL_STEP,
+    )
+    st.invert_y = invert_y != 0
+    st.dirty = false
+}
+
+pub fn Settings.reset_defaults(mut st: Settings) {
+    st.sensitivity = SENS_DEFAULT
+    st.fov_deg = FOV_DEFAULT_DEG
+    st.music_vol = MUSIC_VOL_DEFAULT
+    st.sfx_vol = SFX_VOL_DEFAULT
+    st.invert_y = false
+    st.dirty = true
+}
+
+pub fn Settings.step_row(mut st: Settings, row: u32, dir: i32) -> bool {
+    let df = dir.to_f32()
+    if row == SETTINGS_ROW_SENS {
+        let next = quantize_step(st.sensitivity + df * SENS_STEP, SENS_MIN, SENS_MAX, SENS_STEP)
+        if gota.math.absf(next - st.sensitivity) > 1.0e-4 {
+            st.sensitivity = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    if row == SETTINGS_ROW_FOV {
+        let next = quantize_step(st.fov_deg + df * FOV_STEP_DEG, FOV_MIN_DEG, FOV_MAX_DEG, FOV_STEP_DEG)
+        if gota.math.absf(next - st.fov_deg) > 1.0e-3 {
+            st.fov_deg = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    if row == SETTINGS_ROW_MUSIC {
+        let next = quantize_step(st.music_vol + df * VOL_STEP, VOL_MIN, VOL_MAX, VOL_STEP)
+        if gota.math.absf(next - st.music_vol) > 1.0e-4 {
+            st.music_vol = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    if row == SETTINGS_ROW_SFX {
+        let next = quantize_step(st.sfx_vol + df * VOL_STEP, VOL_MIN, VOL_MAX, VOL_STEP)
+        if gota.math.absf(next - st.sfx_vol) > 1.0e-4 {
+            st.sfx_vol = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    if row == SETTINGS_ROW_INVERT_Y {
+        st.invert_y = !st.invert_y
+        st.dirty = true
+        return true
+    }
+    false
+}
+
+pub fn Settings.set_slider_frac(mut st: Settings, row: u32, frac: f32) -> bool {
+    if !is_finite_f32(frac) { return false }
+    let t = gota.math.clampf(frac, 0.0, 1.0)
+    if row == SETTINGS_ROW_SENS {
+        let next = quantize_step(gota.math.lerpf(SENS_MIN, SENS_MAX, t), SENS_MIN, SENS_MAX, SENS_STEP)
+        if gota.math.absf(next - st.sensitivity) > 1.0e-4 {
+            st.sensitivity = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    if row == SETTINGS_ROW_FOV {
+        let next = quantize_step(gota.math.lerpf(FOV_MIN_DEG, FOV_MAX_DEG, t), FOV_MIN_DEG, FOV_MAX_DEG, 1.0)
+        if gota.math.absf(next - st.fov_deg) > 1.0e-3 {
+            st.fov_deg = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    if row == SETTINGS_ROW_MUSIC {
+        let next = quantize_step(gota.math.lerpf(VOL_MIN, VOL_MAX, t), VOL_MIN, VOL_MAX, VOL_STEP)
+        if gota.math.absf(next - st.music_vol) > 1.0e-4 {
+            st.music_vol = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    if row == SETTINGS_ROW_SFX {
+        let next = quantize_step(gota.math.lerpf(VOL_MIN, VOL_MAX, t), VOL_MIN, VOL_MAX, VOL_STEP)
+        if gota.math.absf(next - st.sfx_vol) > 1.0e-4 {
+            st.sfx_vol = next
+            st.dirty = true
+            return true
+        }
+        return false
+    }
+    false
+}
+
+pub fn Settings.slider_frac(st: Settings, row: u32) -> f32 {
+    if row == SETTINGS_ROW_SENS {
+        gota.math.clampf((st.sensitivity - SENS_MIN) / (SENS_MAX - SENS_MIN), 0.0, 1.0)
+    } else if row == SETTINGS_ROW_FOV {
+        gota.math.clampf((st.fov_deg - FOV_MIN_DEG) / (FOV_MAX_DEG - FOV_MIN_DEG), 0.0, 1.0)
+    } else if row == SETTINGS_ROW_MUSIC {
+        gota.math.clampf(st.music_vol, 0.0, 1.0)
+    } else if row == SETTINGS_ROW_SFX {
+        gota.math.clampf(st.sfx_vol, 0.0, 1.0)
+    } else {
+        if st.invert_y { 1.0 } else { 0.0 }
+    }
+}
+
+pub fn compute_music_loop_params(
+    mode: u32,
+    overdrive_active: bool,
+    muted: bool,
+    music_vol: f32,
+) -> (f32, f32) {
+    let vol = sanitize_setting_f32(music_vol, VOL_MIN, VOL_MAX, MUSIC_VOL_DEFAULT)
+    if muted || vol <= 0.001 {
+        return (0.0, 1.0)
+    }
+    if mode == MODE_PLAYING {
+        let pitch: f32 = if overdrive_active { OVERDRIVE_MUSIC_PITCH } else { 1.0 }
+        (vol, pitch)
+    } else {
+        (vol * MUSIC_DUCK_FACTOR, 1.0)
+    }
+}

@@ -64,5 +64,7 @@ capture_shot "amphi-ring" "build/gate3-amphi-ring.png"
 capture_shot "midair-gib" "build/gate3-midair-gib.png"
 capture_shot "arena-select" "build/gate3-arena-select.png"
 capture_shot "telemetry-slip" "build/gate3-telemetry-slip.png"
+capture_shot "settings" "build/gate3-settings.png"
+capture_shot "pause" "build/gate3-pause.png"
 echo "errors:"
 tab errors

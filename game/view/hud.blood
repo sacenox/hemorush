@@ -49,6 +49,20 @@ pub fn TextBuf.push_i32(mut b: TextBuf, v: i32) {
     }
 }
 
+pub fn TextBuf.push_fixed2(mut b: TextBuf, val: f32) {
+    let cents = gota.math.floorf(val * 100.0 + 0.5).to_i32()
+    if cents < 0 {
+        b.push_byte(45u8)
+        cents = -cents
+    }
+    let whole = cents / 100
+    let frac = cents % 100
+    b.push_i32(whole)
+    b.push_byte(46u8)
+    b.push_byte((48 + frac / 10).to_u8())
+    b.push_byte((48 + frac % 10).to_u8())
+}
+
 pub fn hud_scale(wf: f32, hf: f32) -> f32 {
     gota.math.clampf(gota.math.minf(wf / 1280.0, hf / 720.0), 0.72, 2.5)
 }
@@ -76,6 +90,10 @@ pub struct MenuLayout {
     pub cta_y: f32
     pub cta_w: f32
     pub cta_h: f32
+    pub set_x: f32
+    pub set_y: f32
+    pub set_w: f32
+    pub set_h: f32
 }
 
 pub fn compute_menu_layout(wf: f32, hf: f32) -> MenuLayout {
@@ -103,10 +121,224 @@ pub fn compute_menu_layout(wf: f32, hf: f32) -> MenuLayout {
     let cta_h = 56.0 * sc
     let cta_x = wf * 0.5 - cta_w * 0.5
     let cta_y = bar_y + bar_h + 24.0 * sc
+    let set_w = 164.0 * sc
+    let set_h = 34.0 * sc
+    let set_x = x0 + cw - 124.0 * sc - set_w
+    let set_y = y0 + 9.0 * sc
     MenuLayout {
         sc, x0, y0, cw, card_gap, card_w, card_y, card_h,
         bar_y, bar_h, p1_x, p1_w, p2_x, p2_w, p3_x, p3_w,
         cta_x, cta_y, cta_w, cta_h,
+        set_x, set_y, set_w, set_h,
+    }
+}
+
+@repr(C)
+@derive(Copy)
+pub struct SettingsPanelLayout {
+    pub sc: f32
+    pub is_pause: bool
+    pub cx: f32
+    pub cy: f32
+    pub cw: f32
+    pub ch: f32
+    pub rows_y0: f32
+    pub row_h: f32
+    pub row_gap: f32
+    pub minus_x: f32
+    pub track_x: f32
+    pub track_w: f32
+    pub plus_x: f32
+    pub btn_sz: f32
+    pub toggle_x: f32
+    pub toggle_w: f32
+    pub val_rx: f32
+    pub resume_x: f32
+    pub resume_y: f32
+    pub resume_w: f32
+    pub resume_h: f32
+    pub foot_y: f32
+    pub foot_h: f32
+}
+
+pub fn compute_settings_panel_layout(wf: f32, hf: f32, is_pause: bool) -> SettingsPanelLayout {
+    let sc = hud_scale(wf, hf)
+    let cw = 590.0 * sc
+    let ch = if is_pause { 526.0 * sc } else { 464.0 * sc }
+    let cx = wf * 0.5 - cw * 0.5
+    let cy = hf * 0.5 - ch * 0.5
+    let rows_y0 = cy + 114.0 * sc
+    let row_h = 46.0 * sc
+    let row_gap = 6.0 * sc
+    let ctrl_x = cx + 188.0 * sc
+    let btn_sz = 34.0 * sc
+    let minus_x = ctrl_x
+    let track_x = minus_x + btn_sz + 10.0 * sc
+    let track_w = 190.0 * sc
+    let plus_x = track_x + track_w + 10.0 * sc
+    let toggle_x = ctrl_x
+    let toggle_w = 188.0 * sc
+    let val_rx = cx + cw - 28.0 * sc
+    let resume_x = cx + 28.0 * sc
+    let resume_y = cy + 392.0 * sc
+    let resume_w = cw - 56.0 * sc
+    let resume_h = 48.0 * sc
+    let foot_y = if is_pause { cy + 454.0 * sc } else { cy + 392.0 * sc }
+    let foot_h = 44.0 * sc
+    SettingsPanelLayout {
+        sc, is_pause, cx, cy, cw, ch, rows_y0, row_h, row_gap,
+        minus_x, track_x, track_w, plus_x, btn_sz, toggle_x, toggle_w, val_rx,
+        resume_x, resume_y, resume_w, resume_h, foot_y, foot_h,
+    }
+}
+
+priv fn emit_settings_panel(
+    s: State,
+    wf: f32,
+    hf: f32,
+    is_pause: bool,
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+) {
+    let pl = compute_settings_panel_layout(wf, hf, is_pause)
+    let sc = pl.sc
+    let scrim_a: f32 = if is_pause { 0.36 } else { 0.56 }
+
+    let q_off = w.data_len.to_u32()
+    let q: u32 = 0
+    q += w.push_solid_quad(mut data, 0.0, 0.0, wf, hf, 0.07, 0.08, 0.09, scrim_a)
+    q += w.push_solid_quad(mut data, pl.cx + 10.0 * sc, pl.cy + 10.0 * sc, pl.cw, pl.ch, 0.07, 0.08, 0.09, 0.55)
+    q += push_bordered_box(mut w, mut data, pl.cx, pl.cy, pl.cw, pl.ch, 4.0 * sc, 0.07, 0.08, 0.09, 0.945, 0.933, 0.905, 1.0)
+    q += w.push_solid_quad(mut data, pl.cx + 4.0 * sc, pl.cy + 4.0 * sc, pl.cw - 8.0 * sc, 10.0 * sc, 0.863, 0.110, 0.102, 1.0)
+    q += w.push_solid_quad(mut data, pl.cx + 28.0 * sc, pl.cy + 22.0 * sc, 218.0 * sc, 24.0 * sc, 0.07, 0.08, 0.09, 1.0)
+    q += w.push_solid_quad(mut data, pl.cx + 28.0 * sc, pl.cy + 96.0 * sc, pl.cw - 56.0 * sc, 4.0 * sc, 0.07, 0.08, 0.09, 1.0)
+    q += w.push_solid_quad(mut data, pl.cx + 28.0 * sc, pl.cy + 100.0 * sc, 150.0 * sc, 4.0 * sc, 0.863, 0.110, 0.102, 1.0)
+
+    for r in 0u32..SETTINGS_ROW_COUNT {
+        let ry = pl.rows_y0 + r.to_f32() * (pl.row_h + pl.row_gap)
+        let focused = r == s.settings_focus
+        q += w.push_solid_quad(
+            mut data,
+            pl.cx + 28.0 * sc, ry, pl.cw - 56.0 * sc, pl.row_h,
+            0.07, 0.08, 0.09, if focused { 0.09 } else { 0.03 },
+        )
+        if focused {
+            q += w.push_solid_quad(mut data, pl.cx + 28.0 * sc, ry, 5.0 * sc, pl.row_h, 0.863, 0.110, 0.102, 1.0)
+        }
+        let by = ry + (pl.row_h - pl.btn_sz) * 0.5
+        if r < SETTINGS_ROW_INVERT_Y {
+            q += push_bordered_box(mut w, mut data, pl.minus_x, by, pl.btn_sz, pl.btn_sz, 2.0 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+            q += push_bordered_box(mut w, mut data, pl.plus_x, by, pl.btn_sz, pl.btn_sz, 2.0 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+            let th = 16.0 * sc
+            let ty = ry + (pl.row_h - th) * 0.5
+            q += push_bordered_box(mut w, mut data, pl.track_x, ty, pl.track_w, th, 2.0 * sc, 0.07, 0.08, 0.09, 0.82, 0.80, 0.77, 1.0)
+            let frac = s.settings.slider_frac(r)
+            let inner_w = pl.track_w - 4.0 * sc
+            let fill_w = inner_w * frac
+            if fill_w > 0.5 {
+                q += w.push_solid_quad(mut data, pl.track_x + 2.0 * sc, ty + 2.0 * sc, fill_w, th - 4.0 * sc, 0.863, 0.110, 0.102, 1.0)
+            }
+            let thumb_w = 10.0 * sc
+            let thumb_h = 26.0 * sc
+            let tx = pl.track_x + 2.0 * sc + fill_w - thumb_w * 0.5
+            let t_clamped = gota.math.clampf(tx, pl.track_x, pl.track_x + pl.track_w - thumb_w)
+            q += push_bordered_box(
+                mut w, mut data,
+                t_clamped, ry + (pl.row_h - thumb_h) * 0.5, thumb_w, thumb_h, 2.0 * sc,
+                0.07, 0.08, 0.09, 0.97, 0.96, 0.94, 1.0,
+            )
+        } else {
+            q += push_bordered_box(mut w, mut data, pl.toggle_x, by, pl.toggle_w, pl.btn_sz, 2.0 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+            let half_w = (pl.toggle_w - 8.0 * sc) * 0.5
+            let hl_x = if s.settings.invert_y { pl.toggle_x + 4.0 * sc + half_w } else { pl.toggle_x + 4.0 * sc }
+            q += w.push_solid_quad(mut data, hl_x, by + 4.0 * sc, half_w, pl.btn_sz - 8.0 * sc, 0.863, 0.110, 0.102, 1.0)
+        }
+    }
+
+    q += w.push_solid_quad(mut data, pl.cx + 28.0 * sc, pl.cy + 378.0 * sc, pl.cw - 56.0 * sc, 2.0 * sc, 0.07, 0.08, 0.09, 0.25)
+
+    if is_pause {
+        q += push_bordered_box(mut w, mut data, pl.resume_x, pl.resume_y, pl.resume_w, pl.resume_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
+        let gap = 12.0 * sc
+        let bw = (pl.cw - 56.0 * sc - gap * 2.0) / 3.0
+        for i in 0u32..3u32 {
+            let bx = pl.cx + 28.0 * sc + i.to_f32() * (bw + gap)
+            q += push_bordered_box(mut w, mut data, bx, pl.foot_y, bw, pl.foot_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+        }
+    } else {
+        let bw = 250.0 * sc
+        q += push_bordered_box(mut w, mut data, pl.cx + 28.0 * sc, pl.foot_y, bw, pl.foot_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+        q += push_bordered_box(mut w, mut data, pl.cx + pl.cw - 28.0 * sc - bw, pl.foot_y, bw, pl.foot_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
+    }
+    w.emit_ui_quads(mut cmd, TEX_FONT, q, q_off)
+
+    let tag_txt = if is_pause { "02 // LIVE SETTINGS" } else { "04 // PILOT SETTINGS" }
+    let tag_tb = TextBuf.new()
+    tag_tb.push_str(tag_txt)
+    emit_buf_left(mut w, mut cmd, mut data, tag_tb, pl.cx + 38.0 * sc, pl.cy + 27.0 * sc, gota.font.TextStyle.plain(13.5 * sc, 0.94, 0.93, 0.90, 1.0))
+
+    let title_txt = if is_pause { "MATCH PAUSED" } else { "CONTROLS & AUDIO" }
+    emit_text_centered(mut w, mut cmd, mut data, title_txt, wf * 0.5, pl.cy + 54.0 * sc, gota.font.TextStyle.plain(32.0 * sc, 0.07, 0.08, 0.09, 1.0))
+
+    let row_labels = ["SENSITIVITY", "FOV (HOR+)", "MUSIC VOL", "SFX VOL", "INVERT Y"]
+    let lbl_st = gota.font.TextStyle.plain(16.0 * sc, 0.07, 0.08, 0.09, 1.0)
+    let btn_st = gota.font.TextStyle.plain(20.0 * sc, 0.07, 0.08, 0.09, 1.0)
+    let val_st = gota.font.TextStyle.plain(16.5 * sc, 0.07, 0.08, 0.09, 1.0)
+
+    for r in 0u32..SETTINGS_ROW_COUNT {
+        let ry = pl.rows_y0 + r.to_f32() * (pl.row_h + pl.row_gap)
+        let by = ry + (pl.row_h - pl.btn_sz) * 0.5
+        let l_tb = TextBuf.new()
+        l_tb.push_str(row_labels[r.to_u64()])
+        emit_buf_left(mut w, mut cmd, mut data, l_tb, pl.cx + 42.0 * sc, ry + 14.0 * sc, lbl_st)
+
+        if r < SETTINGS_ROW_INVERT_Y {
+            emit_text_centered(mut w, mut cmd, mut data, "-", pl.minus_x + pl.btn_sz * 0.5, by + 6.0 * sc, btn_st)
+            emit_text_centered(mut w, mut cmd, mut data, "+", pl.plus_x + pl.btn_sz * 0.5, by + 6.0 * sc, btn_st)
+            let v_tb = TextBuf.new()
+            if r == SETTINGS_ROW_SENS {
+                v_tb.push_fixed2(s.settings.sensitivity)
+            } else if r == SETTINGS_ROW_FOV {
+                v_tb.push_i32(gota.math.floorf(s.settings.fov_deg + 0.5).to_i32())
+                v_tb.push_str(" DEG")
+            } else if r == SETTINGS_ROW_MUSIC {
+                v_tb.push_i32(gota.math.floorf(s.settings.music_vol * 100.0 + 0.5).to_i32())
+                v_tb.push_str("%")
+            } else {
+                v_tb.push_i32(gota.math.floorf(s.settings.sfx_vol * 100.0 + 0.5).to_i32())
+                v_tb.push_str("%")
+            }
+            emit_buf_right(mut w, mut cmd, mut data, v_tb, pl.val_rx, ry + 14.0 * sc, val_st)
+        } else {
+            let half_w = (pl.toggle_w - 8.0 * sc) * 0.5
+            let off_st = if !s.settings.invert_y {
+                gota.font.TextStyle.plain(15.0 * sc, 0.97, 0.96, 0.94, 1.0)
+            } else {
+                gota.font.TextStyle.plain(15.0 * sc, 0.16, 0.18, 0.20, 1.0)
+            }
+            let on_st = if s.settings.invert_y {
+                gota.font.TextStyle.plain(15.0 * sc, 0.97, 0.96, 0.94, 1.0)
+            } else {
+                gota.font.TextStyle.plain(15.0 * sc, 0.16, 0.18, 0.20, 1.0)
+            }
+            emit_text_centered(mut w, mut cmd, mut data, "OFF", pl.toggle_x + 4.0 * sc + half_w * 0.5, by + 9.0 * sc, off_st)
+            emit_text_centered(mut w, mut cmd, mut data, "ON", pl.toggle_x + 4.0 * sc + half_w * 1.5, by + 9.0 * sc, on_st)
+        }
+    }
+
+    if is_pause {
+        emit_text_centered(mut w, mut cmd, mut data, "[CLICK / ENTER]  RESUME", wf * 0.5, pl.resume_y + 13.0 * sc, gota.font.TextStyle.plain(19.0 * sc, 0.97, 0.96, 0.94, 1.0))
+        let gap = 12.0 * sc
+        let bw = (pl.cw - 56.0 * sc - gap * 2.0) / 3.0
+        let f_st = gota.font.TextStyle.plain(14.5 * sc, 0.07, 0.08, 0.09, 1.0)
+        emit_text_centered(mut w, mut cmd, mut data, "[R] RESTART", pl.cx + 28.0 * sc + bw * 0.5, pl.foot_y + 14.0 * sc, f_st)
+        emit_text_centered(mut w, mut cmd, mut data, "RESET DEFAULTS", pl.cx + 28.0 * sc + bw + gap + bw * 0.5, pl.foot_y + 14.0 * sc, f_st)
+        emit_text_centered(mut w, mut cmd, mut data, "[ESC] ARENAS", pl.cx + 28.0 * sc + (bw + gap) * 2.0 + bw * 0.5, pl.foot_y + 14.0 * sc, f_st)
+    } else {
+        let bw = 250.0 * sc
+        emit_text_centered(mut w, mut cmd, mut data, "RESET DEFAULTS", pl.cx + 28.0 * sc + bw * 0.5, pl.foot_y + 13.0 * sc, gota.font.TextStyle.plain(17.0 * sc, 0.07, 0.08, 0.09, 1.0))
+        emit_text_centered(mut w, mut cmd, mut data, "[ESC] BACK", pl.cx + pl.cw - 28.0 * sc - bw * 0.5, pl.foot_y + 13.0 * sc, gota.font.TextStyle.plain(18.0 * sc, 0.97, 0.96, 0.94, 1.0))
     }
 }
 
@@ -532,25 +764,7 @@ priv fn emit_gameplay_hud(
     }
 
     if s.mode == MODE_PAUSED {
-        let pw = 460.0 * sc
-        let ph = 240.0 * sc
-        let px = wf * 0.5 - pw * 0.5
-        let py = hf * 0.5 - ph * 0.5
-        let po = w.data_len.to_u32()
-        let pq: u32 = 0
-        pq += w.push_solid_quad(mut data, 0.0, 0.0, wf, hf, 0.07, 0.08, 0.09, 0.48)
-        pq += w.push_solid_quad(mut data, px + 8.0 * sc, py + 8.0 * sc, pw, ph, 0.07, 0.08, 0.09, 0.55)
-        pq += push_bordered_box(mut w, mut data, px, py, pw, ph, 4.0 * sc, 0.07, 0.08, 0.09, 0.945, 0.933, 0.905, 1.0)
-        pq += w.push_solid_quad(mut data, px + 4.0 * sc, py + 4.0 * sc, pw - 8.0 * sc, 10.0 * sc, 0.863, 0.110, 0.102, 1.0)
-        pq += push_bordered_box(mut w, mut data, px + 36.0 * sc, py + 104.0 * sc, pw - 72.0 * sc, 44.0 * sc, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
-        pq += push_bordered_box(mut w, mut data, px + 36.0 * sc, py + 164.0 * sc, (pw - 86.0 * sc) * 0.5, 42.0 * sc, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
-        pq += push_bordered_box(mut w, mut data, px + 50.0 * sc + (pw - 86.0 * sc) * 0.5, py + 164.0 * sc, (pw - 86.0 * sc) * 0.5, 42.0 * sc, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
-        w.emit_ui_quads(mut cmd, TEX_FONT, pq, po)
-        emit_text_centered(mut w, mut cmd, mut data, "MATCH PAUSED", wf * 0.5, py + 38.0 * sc, gota.font.TextStyle.plain(34.0 * sc, 0.07, 0.08, 0.09, 1.0))
-        emit_text_centered(mut w, mut cmd, mut data, "[CLICK / ENTER]  RESUME", wf * 0.5, py + 116.0 * sc, gota.font.TextStyle.plain(19.0 * sc, 0.97, 0.96, 0.94, 1.0))
-        let bw2 = (pw - 86.0 * sc) * 0.5
-        emit_text_centered(mut w, mut cmd, mut data, "[R] RESTART", px + 36.0 * sc + bw2 * 0.5, py + 175.0 * sc, gota.font.TextStyle.plain(16.0 * sc, 0.07, 0.08, 0.09, 1.0))
-        emit_text_centered(mut w, mut cmd, mut data, "[ESC] ARENAS", px + 50.0 * sc + bw2 * 1.5, py + 175.0 * sc, gota.font.TextStyle.plain(16.0 * sc, 0.07, 0.08, 0.09, 1.0))
+        emit_settings_panel(s, wf, hf, true, mut w, mut cmd, mut data)
     } else if !player.alive {
         let po = w.data_len.to_u32()
         let pq = push_bordered_box(
@@ -647,6 +861,14 @@ priv fn emit_arena_select(
 
     q += w.push_solid_quad(mut data, ml.cta_x + 5.0 * sc, ml.cta_y + 5.0 * sc, ml.cta_w, ml.cta_h, 0.07, 0.08, 0.09, 0.45)
     q += push_bordered_box(mut w, mut data, ml.cta_x, ml.cta_y, ml.cta_w, ml.cta_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
+    q += push_bordered_box(
+        mut w, mut data, ml.set_x, ml.set_y, ml.set_w, ml.set_h, 2.5 * sc,
+        0.07, 0.08, 0.09,
+        if s.menu_settings_open { 0.863 } else { 0.965 },
+        if s.menu_settings_open { 0.110 } else { 0.955 },
+        if s.menu_settings_open { 0.102 } else { 0.935 },
+        1.0,
+    )
 
     w.emit_ui_quads(mut cmd, TEX_FONT, q, bg_off)
 
@@ -765,6 +987,17 @@ priv fn emit_arena_select(
 
     let cta_lbl = if s.game_mode == GAME_FFA { "[ENTER]  LAUNCH FFA 4P" } else { "[ENTER]  LAUNCH DUEL" }
     emit_text_centered(mut w, mut cmd, mut data, cta_lbl, wf * 0.5, ml.cta_y + 16.0 * sc, gota.font.TextStyle.plain(23.0 * sc, 0.97, 0.96, 0.94, 1.0))
+
+    let set_st = if s.menu_settings_open {
+        gota.font.TextStyle.plain(15.0 * sc, 0.97, 0.96, 0.94, 1.0)
+    } else {
+        gota.font.TextStyle.plain(15.0 * sc, 0.07, 0.08, 0.09, 1.0)
+    }
+    emit_text_centered(mut w, mut cmd, mut data, "[S] SETTINGS", ml.set_x + ml.set_w * 0.5, ml.set_y + 9.0 * sc, set_st)
+
+    if s.menu_settings_open {
+        emit_settings_panel(s, wf, hf, false, mut w, mut cmd, mut data)
+    }
 }
 
 priv fn emit_telemetry_slip(

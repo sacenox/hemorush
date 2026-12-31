@@ -29,6 +29,11 @@ pub struct State {
     pub fps_cam: gota.camera.FpsCamera
     pub input: gota.input.InputState
     pub sfx: gota.audio.SoundQueue
+    pub loops: gota.audio.LoopBank
+    pub settings: Settings
+    pub menu_settings_open: bool
+    pub settings_focus: u32
+    pub active_slider: i32
     pub stats: MatchStats
     pub records: CareerRecords
     pub banner: CalloutBanner
@@ -87,9 +92,14 @@ pub fn State.init(mut s: State) {
         let (sp, syaw) = arena_spawn_point(ARENA_VELODROME, i)
         s.pilots[i.to_u64()] = Pilot.spawn_at(sp, syaw, i > 0)
     }
-    s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, gota.camera.DEFAULT_FPS_CAMERA_CONFIG)
+    s.settings = DEFAULT_SETTINGS
+    s.menu_settings_open = false
+    s.settings_focus = 0
+    s.active_slider = -1
+    s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, s.settings.camera_config())
     s.input = gota.input.InputState.new()
     s.sfx = gota.audio.SoundQueue.new()
+    s.loops = gota.audio.LoopBank.new()
     s.sfx.configure(SFX_ROCKET_FIRE, 0.02, 0.05, 0.05)
     s.sfx.configure(SFX_ROCKET_OVERDRIVE, 0.02, 0.04, 0.04)
     s.sfx.configure(SFX_EXPLOSION, 0.02, 0.08, 0.08)
@@ -119,6 +129,8 @@ pub fn State.start_match(mut s: State) {
         s.rebuild_bvh(s.selected_arena)
     }
     s.mode = MODE_PLAYING
+    s.menu_settings_open = false
+    s.active_slider = -1
     s.shot_preset = 0
     s.sim_accum = 0.0
     s.match_timer = MATCH_DURATION_SEC
@@ -137,7 +149,7 @@ pub fn State.start_match(mut s: State) {
         s.bot_brains[i.to_u64()].strafe_dir = if i % 2 == 0 { 1.0 } else { -1.0 }
         s.bot_brains[i.to_u64()].rj_timer = 1.4 + i.to_f32() * 0.65
     }
-    s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, gota.camera.DEFAULT_FPS_CAMERA_CONFIG)
+    s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, s.settings.camera_config())
     s.stats = EMPTY_STATS
     s.banner = EMPTY_BANNER
     s.killfeed = [EMPTY_KILLFEED; 3]
@@ -148,7 +160,7 @@ pub fn State.start_match(mut s: State) {
     s.gibs = [DEAD_GIB; 32]
     s.decals.clear()
     s.particles.clear()
-    let _ = s.sfx.push(SFX_UI_CLICK, 0.75, 1.0, 0.0)
+    s.play_sfx(SFX_UI_CLICK, 0.75, 1.0, 0.0)
 }
 
 pub fn State.load_records_validated(
@@ -212,9 +224,32 @@ priv fn State.push_killfeed(mut s: State, kind: u32, killer_id: u32, victim_id: 
     }
 }
 
+priv fn State.play_sfx(mut s: State, cue_id: u32, vol: f32, pitch: f32, pan: f32) {
+    let scaled = vol * s.settings.sfx_vol
+    if scaled <= 0.001 { return }
+    let _ = s.sfx.push(cue_id, scaled, pitch, pan)
+}
+
 priv fn State.play_spatial(mut s: State, cue_id: u32, pos: gota.math.Vec3, vol: f32, pitch: f32) {
+    let scaled = vol * s.settings.sfx_vol
+    if scaled <= 0.001 { return }
     let (fwd, right, _) = s.fps_cam.basis()
-    let _ = s.sfx.push_3d(cue_id, pos, s.fps_cam.eye_pos, right, fwd, 4.5, 62.0, vol, pitch)
+    let _ = s.sfx.push_3d(cue_id, pos, s.fps_cam.eye_pos, right, fwd, 4.5, 62.0, scaled, pitch)
+}
+
+priv fn State.sync_camera_fov(mut s: State) {
+    s.fps_cam.fov_rad = hfov_deg_to_vfov_rad(s.settings.fov_deg)
+}
+
+priv fn State.sync_music_loop(mut s: State) {
+    let od = s.pilots[0].alive && s.pilots[0].overdrive_timer > 0.0
+    let (gain, pitch) = compute_music_loop_params(s.mode, od, s.sfx.muted, s.settings.music_vol)
+    s.loops.set_muted(s.sfx.muted)
+    if gain > 0.001 {
+        let _ = s.loops.set_cue(SFX_MUSIC_LOOP, gain, pitch, 0.0)
+    } else {
+        s.loops.stop_cue(SFX_MUSIC_LOOP)
+    }
 }
 
 priv fn State.drop_vial_at(mut s: State, pos: gota.math.Vec3) {
@@ -268,7 +303,7 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
         s.muzzle_flash_timer = 0.11
         s.muzzle_angle = next_rng_signed(mut s.rng) * gota.math.PI
         s.fps_cam.kick(0.036, 0.055)
-        let _ = s.sfx.push(cue, 0.88, 1.0, 0.12)
+        s.play_sfx(cue, 0.88, 1.0, 0.12)
     } else {
         s.play_spatial(cue, spawn_pos, 0.72, 0.96)
     }
@@ -399,7 +434,7 @@ priv fn State.gib_pilot(
             .Gold => SFX_TIER_GOLD
             .Platinum => SFX_TIER_PLATINUM
         }
-        let _ = s.sfx.push(chime, 0.90, 1.0, 0.0)
+        s.play_sfx(chime, 0.90, 1.0, 0.0)
     }
     s.play_spatial(SFX_MIDAIR_GIB, victim_pos, 0.95, 1.0)
 }
@@ -458,12 +493,12 @@ priv fn State.collect_vial_for(mut s: State, pid: u32, pos: gota.math.Vec3) {
     let idx = pid.to_u64()
     s.pilots[idx].vials += 1
     if pid == 0 {
-        let _ = s.sfx.push(SFX_VIAL_PICKUP, 0.85, 1.0, 0.0)
+        s.play_sfx(SFX_VIAL_PICKUP, 0.85, 1.0, 0.0)
         if s.pilots[0].vials >= OVERDRIVE_VIALS_REQUIRED {
             s.pilots[0].vials = 0
             s.pilots[0].overdrive_timer = OVERDRIVE_DURATION_SEC
             s.stats.overdrives += 1
-            let _ = s.sfx.push(SFX_OVERDRIVE_ON, 0.92, 1.0, 0.0)
+            s.play_sfx(SFX_OVERDRIVE_ON, 0.92, 1.0, 0.0)
             s.banner = CalloutBanner {
                 kind: BANNER_OVERDRIVE
                 points: 0
@@ -522,7 +557,7 @@ priv fn State.check_jumppads(mut s: State, pid: u32) {
             s.pilots[idx].body.grounded = 0
             s.pilots[idx].jumppad_cd = 0.45
             if pid == 0 {
-                let _ = s.sfx.push(SFX_JUMPPAD, 0.85, 1.0, 0.0)
+                s.play_sfx(SFX_JUMPPAD, 0.85, 1.0, 0.0)
             } else {
                 s.play_spatial(SFX_JUMPPAD, jp, 0.72, 1.0)
             }
@@ -572,14 +607,14 @@ pub fn State.step_sim(mut s: State, dt: f32) {
     let nodes = s.bvh_nodes[0..s.bvh_node_count]
     let tris = s.bvh_tris[0..s.bvh_tri_count]
     let cfg = gota.physics.DEFAULT_QW_CAPSULE_CONFIG
-    let cam_cfg = gota.camera.DEFAULT_FPS_CAMERA_CONFIG
+    let cam_cfg = s.settings.camera_config()
     let pc = if s.pilot_count > 4 { 4u32 } else { s.pilot_count }
 
     s.match_timer = gota.math.maxf(0.0, s.match_timer - dt)
     if s.match_timer <= 0.0 {
         s.commit_match_records()
         s.mode = MODE_POSTMATCH
-        let _ = s.sfx.push(SFX_UI_CLICK, 0.85, 0.9, 0.0)
+        s.play_sfx(SFX_UI_CLICK, 0.85, 0.9, 0.0)
         return
     }
 
@@ -610,7 +645,7 @@ pub fn State.step_sim(mut s: State, dt: f32) {
 
     let (ldx, ldy) = s.input.consume_look()
     let (pad_rx, pad_ry) = s.input.look_axes()
-    s.fps_cam.look(ldx + pad_rx * 950.0 * dt, ldy + pad_ry * 750.0 * dt, cam_cfg)
+    s.fps_cam.look(ldx + pad_rx * 1500.0 * dt, ldy + pad_ry * 1180.0 * dt, cam_cfg)
     s.pilots[0].yaw = s.fps_cam.yaw
     s.pilots[0].pitch = s.fps_cam.pitch
 
@@ -631,11 +666,11 @@ pub fn State.step_sim(mut s: State, dt: f32) {
             dt,
         )
         if res.jumped {
-            let _ = s.sfx.push(SFX_JUMP, 0.55, 1.0, 0.0)
+            s.play_sfx(SFX_JUMP, 0.55, 1.0, 0.0)
         }
         if res.landed && res.land_speed > 3.5 {
             s.fps_cam.land_punch(res.land_speed * 0.45)
-            let _ = s.sfx.push(SFX_LAND, gota.math.clampf(res.land_speed * 0.06, 0.25, 0.80), 1.0, 0.0)
+            s.play_sfx(SFX_LAND, gota.math.clampf(res.land_speed * 0.06, 0.25, 0.80), 1.0, 0.0)
         }
         s.check_jumppads(0)
         if s.pilots[0].body.pos.y < ABYSS_Y_LIMIT {
@@ -875,14 +910,17 @@ priv fn spawn_preset_ribbon(
 }
 
 pub fn State.apply_shot_preset(mut s: State, preset: u32) {
-    if preset == 0 || preset > 6 { return }
-    if preset == 5 {
+    if preset == 0 || preset > 8 { return }
+    s.menu_settings_open = false
+    s.active_slider = -1
+    if preset == 5 || preset == 7 {
         s.selected_arena = ARENA_AMPHI_RING
         s.game_mode = GAME_FFA
         s.bot_skill = SKILL_PRO
         s.min_height_idx = MINH_BRONZE
         s.rebuild_bvh(ARENA_AMPHI_RING)
         s.mode = MODE_MENU
+        s.menu_settings_open = preset == 7
         s.shot_preset = preset
         s.records.best_score = 28
         s.records.best_height_u = 1084
@@ -948,7 +986,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         s.pilots[0].body.grounded = 0
         s.pilots[0].yaw = 0.7853982
         s.pilots[0].pitch = 0.24
-        s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, gota.camera.DEFAULT_FPS_CAMERA_CONFIG)
+        s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, s.settings.camera_config())
         s.fps_cam.pitch = s.pilots[0].pitch
 
         s.pilots[1].alive = true
@@ -980,7 +1018,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         s.pilots[0].body.grounded = 0
         s.pilots[0].yaw = 0.04
         s.pilots[0].pitch = 0.14
-        s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, gota.camera.DEFAULT_FPS_CAMERA_CONFIG)
+        s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, s.settings.camera_config())
         s.fps_cam.pitch = s.pilots[0].pitch
 
         s.pilots[1].body.pos = gota.math.vec3(-4.8, 8.2, -3.5)
@@ -1025,7 +1063,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
     s.pilots[0].body.grounded = 0
     s.pilots[0].yaw = 0.06
     s.pilots[0].pitch = 0.20
-    s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, gota.camera.DEFAULT_FPS_CAMERA_CONFIG)
+    s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, s.settings.camera_config())
     s.fps_cam.pitch = s.pilots[0].pitch
 
     let splat_locs = [
@@ -1040,7 +1078,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         spawn_blood_decals(mut s.decals, nodes, tris, splat_locs[si], mut s.rng, 4)
     }
 
-    if preset == 1 {
+    if preset == 1 || preset == 8 {
         s.pilots[1].alive = true
         s.pilots[1].body.pos = gota.math.vec3(2.1, 6.1, -2.6)
         s.pilots[1].body.vel = gota.math.vec3(-2.4, 3.8, 2.0)
@@ -1059,6 +1097,9 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
             active: true, pos: gota.math.vec3(-5.2, 0.2, -1.8), vel: gota.math.ZERO, age: 0.0, spin: 0.8
         }
         s.push_killfeed(BANNER_SILVER, 0, 1, 2, 348)
+        if preset == 8 {
+            s.mode = MODE_PAUSED
+        }
     } else if preset == 4 {
         let hit_pos = gota.math.vec3(1.6, 7.8, -2.8)
         s.pilots[1].alive = true
@@ -1090,11 +1131,137 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
     }
 }
 
+priv fn State.handle_settings_click(mut s: State, px: f32, py: f32, is_pause: bool) {
+    let wf = s.width.to_f32()
+    let hf = s.height.to_f32()
+    let pl = compute_settings_panel_layout(wf, hf, is_pause)
+    let sc = pl.sc
+
+    if !is_pause {
+        if px < pl.cx || px > pl.cx + pl.cw || py < pl.cy || py > pl.cy + pl.ch {
+            s.menu_settings_open = false
+            s.active_slider = -1
+            s.play_sfx(SFX_UI_CLICK, 0.72, 0.90, 0.0)
+            return
+        }
+    }
+
+    for r in 0u32..SETTINGS_ROW_COUNT {
+        let ry = pl.rows_y0 + r.to_f32() * (pl.row_h + pl.row_gap)
+        if py < ry || py > ry + pl.row_h { continue }
+        s.settings_focus = r
+        let by = ry + (pl.row_h - pl.btn_sz) * 0.5
+        if r < SETTINGS_ROW_INVERT_Y {
+            if px >= pl.minus_x && px <= pl.minus_x + pl.btn_sz && py >= by && py <= by + pl.btn_sz {
+                if s.settings.step_row(r, -1) {
+                    s.sync_camera_fov()
+                    s.play_sfx(SFX_UI_CLICK, 0.68, 0.94, 0.0)
+                }
+                return
+            }
+            if px >= pl.plus_x && px <= pl.plus_x + pl.btn_sz && py >= by && py <= by + pl.btn_sz {
+                if s.settings.step_row(r, 1) {
+                    s.sync_camera_fov()
+                    s.play_sfx(SFX_UI_CLICK, 0.68, 1.08, 0.0)
+                }
+                return
+            }
+            if px >= pl.track_x - 6.0 * sc && px <= pl.track_x + pl.track_w + 6.0 * sc && py >= by && py <= by + pl.btn_sz {
+                let frac = (px - pl.track_x) / gota.math.maxf(pl.track_w, 1.0)
+                s.active_slider = r.to_i32()
+                if s.settings.set_slider_frac(r, frac) {
+                    s.sync_camera_fov()
+                    s.play_sfx(SFX_UI_CLICK, 0.62, 1.02, 0.0)
+                }
+                return
+            }
+        } else {
+            if px >= pl.toggle_x && px <= pl.toggle_x + pl.toggle_w && py >= by && py <= by + pl.btn_sz {
+                let want_on = px > pl.toggle_x + pl.toggle_w * 0.5
+                if s.settings.invert_y != want_on {
+                    s.settings.invert_y = want_on
+                    s.settings.dirty = true
+                    s.play_sfx(SFX_UI_CLICK, 0.72, if want_on { 1.12 } else { 0.94 }, 0.0)
+                }
+                return
+            }
+        }
+        return
+    }
+
+    if is_pause {
+        if px >= pl.resume_x && px <= pl.resume_x + pl.resume_w && py >= pl.resume_y && py <= pl.resume_y + pl.resume_h {
+            s.mode = MODE_PLAYING
+            s.fire_held = false
+            s.fire_queued = false
+            s.active_slider = -1
+            s.play_sfx(SFX_UI_CLICK, 0.75, 1.06, 0.0)
+            return
+        }
+        if py >= pl.foot_y && py <= pl.foot_y + pl.foot_h {
+            let gap = 12.0 * sc
+            let bw = (pl.cw - 56.0 * sc - gap * 2.0) / 3.0
+            let b0 = pl.cx + 28.0 * sc
+            let b1 = b0 + bw + gap
+            let b2 = b1 + bw + gap
+            if px >= b0 && px <= b0 + bw {
+                s.start_match()
+            } else if px >= b1 && px <= b1 + bw {
+                s.settings.reset_defaults()
+                s.sync_camera_fov()
+                s.play_sfx(SFX_UI_CLICK, 0.75, 0.96, 0.0)
+            } else if px >= b2 && px <= b2 + bw {
+                s.mode = MODE_MENU
+                s.active_slider = -1
+                s.play_sfx(SFX_UI_CLICK, 0.75, 0.90, 0.0)
+            }
+        }
+    } else if py >= pl.foot_y && py <= pl.foot_y + pl.foot_h {
+        let bw = 250.0 * sc
+        if px >= pl.cx + 28.0 * sc && px <= pl.cx + 28.0 * sc + bw {
+            s.settings.reset_defaults()
+            s.sync_camera_fov()
+            s.play_sfx(SFX_UI_CLICK, 0.75, 0.96, 0.0)
+        } else if px >= pl.cx + pl.cw - 28.0 * sc - bw && px <= pl.cx + pl.cw - 28.0 * sc {
+            s.menu_settings_open = false
+            s.active_slider = -1
+            s.play_sfx(SFX_UI_CLICK, 0.75, 0.92, 0.0)
+        }
+    }
+}
+
+priv fn State.handle_settings_drag(mut s: State, px: f32) {
+    if s.active_slider < 0 || s.active_slider >= SETTINGS_ROW_INVERT_Y.to_i32() { return }
+    let is_pause = s.mode == MODE_PAUSED
+    if !is_pause && !(s.mode == MODE_MENU && s.menu_settings_open) {
+        s.active_slider = -1
+        return
+    }
+    let wf = s.width.to_f32()
+    let hf = s.height.to_f32()
+    let pl = compute_settings_panel_layout(wf, hf, is_pause)
+    let frac = (px - pl.track_x) / gota.math.maxf(pl.track_w, 1.0)
+    if s.settings.set_slider_frac(s.active_slider.to_u32(), frac) {
+        s.sync_camera_fov()
+    }
+}
+
 priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
+    if s.menu_settings_open {
+        s.handle_settings_click(px, py, false)
+        return
+    }
     let wf = s.width.to_f32()
     let hf = s.height.to_f32()
     let ml = compute_menu_layout(wf, hf)
     let sc = ml.sc
+
+    if px >= ml.set_x && px <= ml.set_x + ml.set_w && py >= ml.set_y && py <= ml.set_y + ml.set_h {
+        s.menu_settings_open = true
+        s.active_slider = -1
+        s.play_sfx(SFX_UI_CLICK, 0.75, 1.08, 0.0)
+        return
+    }
 
     if py >= ml.card_y && py <= ml.card_y + ml.card_h {
         for i in 0u32..3u32 {
@@ -1105,7 +1272,7 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
                 } else {
                     s.selected_arena = i
                     s.rebuild_bvh(i)
-                    let _ = s.sfx.push(SFX_UI_CLICK, 0.75, 1.0 + i.to_f32() * 0.08, 0.0)
+                    s.play_sfx(SFX_UI_CLICK, 0.75, 1.0 + i.to_f32() * 0.08, 0.0)
                 }
                 return
             }
@@ -1118,12 +1285,12 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
     if py >= ml.bar_y && py <= ml.bar_y + ml.bar_h {
         if px >= ml.p1_x && px <= ml.p1_x + ml.p1_w * 0.5 {
             s.game_mode = GAME_DUEL
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.0, 0.0)
             return
         }
         if px > ml.p1_x + ml.p1_w * 0.5 && px <= ml.p1_x + ml.p1_w {
             s.game_mode = GAME_FFA
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.12, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.12, 0.0)
             return
         }
         let sk_x0 = ml.p2_x + 70.0 * sc
@@ -1132,7 +1299,7 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
             let x0 = sk_x0 + i.to_f32() * sk_w
             if px >= x0 && px <= x0 + sk_w {
                 s.bot_skill = i
-                let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
+                s.play_sfx(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
                 return
             }
         }
@@ -1142,7 +1309,7 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
             let x0 = mh_x0 + i.to_f32() * mh_w
             if px >= x0 && px <= x0 + mh_w {
                 s.min_height_idx = i
-                let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
+                s.play_sfx(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
                 return
             }
         }
@@ -1150,29 +1317,7 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
 }
 
 priv fn State.handle_pause_click(mut s: State, px: f32, py: f32) {
-    let wf = s.width.to_f32()
-    let hf = s.height.to_f32()
-    let sc = hud_scale(wf, hf)
-    let pw = 460.0 * sc
-    let ph = 240.0 * sc
-    let bx = wf * 0.5 - pw * 0.5
-    let by = hf * 0.5 - ph * 0.5
-    if px >= bx + 36.0 * sc && px <= bx + pw - 36.0 * sc && py >= by + 104.0 * sc && py <= by + 148.0 * sc {
-        s.mode = MODE_PLAYING
-        s.fire_held = false
-        s.fire_queued = false
-        let _ = s.sfx.push(SFX_UI_CLICK, 0.75, 1.06, 0.0)
-        return
-    }
-    let bw2 = (pw - 86.0 * sc) * 0.5
-    if py >= by + 164.0 * sc && py <= by + 206.0 * sc {
-        if px >= bx + 36.0 * sc && px <= bx + 36.0 * sc + bw2 {
-            s.start_match()
-        } else if px >= bx + 50.0 * sc + bw2 && px <= bx + 50.0 * sc + bw2 * 2.0 {
-            s.mode = MODE_MENU
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.75, 0.90, 0.0)
-        }
-    }
+    s.handle_settings_click(px, py, true)
 }
 
 priv fn State.handle_postmatch_click(mut s: State, px: f32, py: f32) {
@@ -1192,7 +1337,7 @@ priv fn State.handle_postmatch_click(mut s: State, px: f32, py: f32) {
             s.start_match()
         } else if px >= cx + card_w - 28.0 * sc - btn_w && px <= cx + card_w - 28.0 * sc {
             s.mode = MODE_MENU
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.75, 0.92, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.75, 0.92, 0.0)
         }
     }
 }
@@ -1223,7 +1368,8 @@ pub fn State.step_frame(
                 s.mode = MODE_PAUSED
                 s.fire_held = false
                 s.fire_queued = false
-                let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 0.90, 0.0)
+                s.active_slider = -1
+                s.play_sfx(SFX_UI_CLICK, 0.72, 0.90, 0.0)
             } else {
                 s.elapsed += safe_dt
                 s.sim_accum += safe_dt
@@ -1240,7 +1386,8 @@ pub fn State.step_frame(
                 s.start_match()
             } else if s.input.consume_pause() {
                 s.mode = MODE_MENU
-                let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 0.88, 0.0)
+                s.active_slider = -1
+                s.play_sfx(SFX_UI_CLICK, 0.72, 0.88, 0.0)
             }
         } else {
             s.elapsed += safe_dt
@@ -1249,10 +1396,14 @@ pub fn State.step_frame(
         }
     }
 
+    s.sync_camera_fov()
+    s.sync_music_loop()
+
     let w = gota.render.CmdWriter.new()
     emit_world_scene(s, s.width, s.height, mut w, mut cmd, mut data, mut idx)
     emit_hud(s, s.width, s.height, mut w, mut cmd, mut data)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut s.sfx)
+    let _ = w.emit_loop_bank(mut cmd, mut data, s.loops)
     w.cmd_len.to_u32()
 }
 
@@ -1322,6 +1473,7 @@ pub fn input_pointer_lock(mut s: State, locked: u32) {
         s.mode = MODE_PAUSED
         s.fire_held = false
         s.fire_queued = false
+        s.active_slider = -1
         s.was_pointer_locked = false
     }
 }
@@ -1352,51 +1504,100 @@ pub fn input_key(mut s: State, code: u32, mods: u32, down: u32, repeat: u32) {
     let _ = mods
     if down == 0 || repeat != 0 { return }
     if s.mode == MODE_MENU {
-        if code == KEY_CODE_ENTER || code == 32 {
+        if s.menu_settings_open {
+            if code == KEY_CODE_ESC || code == 115 || code == 83 {
+                s.menu_settings_open = false
+                s.active_slider = -1
+                s.play_sfx(SFX_UI_CLICK, 0.72, 0.90, 0.0)
+            } else if code == KEY_CODE_UP {
+                s.settings_focus = if s.settings_focus == 0 { SETTINGS_ROW_COUNT - 1 } else { s.settings_focus - 1 }
+                s.play_sfx(SFX_UI_CLICK, 0.62, 1.0, 0.0)
+            } else if code == KEY_CODE_DOWN {
+                s.settings_focus = (s.settings_focus + 1) % SETTINGS_ROW_COUNT
+                s.play_sfx(SFX_UI_CLICK, 0.62, 1.0, 0.0)
+            } else if code == KEY_CODE_LEFT {
+                if s.settings.step_row(s.settings_focus, -1) {
+                    s.sync_camera_fov()
+                    s.play_sfx(SFX_UI_CLICK, 0.68, 0.94, 0.0)
+                }
+            } else if code == KEY_CODE_RIGHT {
+                if s.settings.step_row(s.settings_focus, 1) {
+                    s.sync_camera_fov()
+                    s.play_sfx(SFX_UI_CLICK, 0.68, 1.08, 0.0)
+                }
+            } else if (code == KEY_CODE_ENTER || code == 32) && s.settings_focus == SETTINGS_ROW_INVERT_Y {
+                if s.settings.step_row(SETTINGS_ROW_INVERT_Y, 1) {
+                    s.play_sfx(SFX_UI_CLICK, 0.72, 1.06, 0.0)
+                }
+            }
+            return
+        }
+        if code == 115 || code == 83 {
+            s.menu_settings_open = true
+            s.active_slider = -1
+            s.play_sfx(SFX_UI_CLICK, 0.75, 1.08, 0.0)
+        } else if code == KEY_CODE_ENTER || code == 32 {
             s.start_match()
         } else if code == 49 {
             s.selected_arena = ARENA_VELODROME
             s.rebuild_bvh(ARENA_VELODROME)
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.0, 0.0)
         } else if code == 50 {
             s.selected_arena = ARENA_SPIRE_PIT
             s.rebuild_bvh(ARENA_SPIRE_PIT)
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.08, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.08, 0.0)
         } else if code == 51 {
             s.selected_arena = ARENA_AMPHI_RING
             s.rebuild_bvh(ARENA_AMPHI_RING)
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.16, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.16, 0.0)
         } else if code == KEY_CODE_LEFT || code == 97 || code == 65 {
             s.selected_arena = if s.selected_arena == 0 { 2 } else { s.selected_arena - 1 }
             s.rebuild_bvh(s.selected_arena)
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.0, 0.0)
         } else if code == KEY_CODE_RIGHT || code == 100 || code == 68 {
             s.selected_arena = (s.selected_arena + 1) % ARENA_COUNT
             s.rebuild_bvh(s.selected_arena)
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.08, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.08, 0.0)
         } else if code == 102 || code == 70 {
             s.game_mode = if s.game_mode == GAME_DUEL { GAME_FFA } else { GAME_DUEL }
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.12, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.12, 0.0)
         } else if code == 98 || code == 66 {
             s.bot_skill = (s.bot_skill + 1) % 3
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.05, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.05, 0.0)
         } else if code == 104 || code == 72 {
             s.min_height_idx = (s.min_height_idx + 1) % 3
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.10, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.10, 0.0)
         }
     } else if s.mode == MODE_PAUSED {
-        if code == KEY_CODE_ENTER || code == 32 {
+        if code == KEY_CODE_UP {
+            s.settings_focus = if s.settings_focus == 0 { SETTINGS_ROW_COUNT - 1 } else { s.settings_focus - 1 }
+            s.play_sfx(SFX_UI_CLICK, 0.62, 1.0, 0.0)
+        } else if code == KEY_CODE_DOWN {
+            s.settings_focus = (s.settings_focus + 1) % SETTINGS_ROW_COUNT
+            s.play_sfx(SFX_UI_CLICK, 0.62, 1.0, 0.0)
+        } else if code == KEY_CODE_LEFT {
+            if s.settings.step_row(s.settings_focus, -1) {
+                s.sync_camera_fov()
+                s.play_sfx(SFX_UI_CLICK, 0.68, 0.94, 0.0)
+            }
+        } else if code == KEY_CODE_RIGHT {
+            if s.settings.step_row(s.settings_focus, 1) {
+                s.sync_camera_fov()
+                s.play_sfx(SFX_UI_CLICK, 0.68, 1.08, 0.0)
+            }
+        } else if code == KEY_CODE_ENTER || code == 32 {
             s.mode = MODE_PLAYING
             s.fire_held = false
             s.fire_queued = false
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.06, 0.0)
+            s.active_slider = -1
+            s.play_sfx(SFX_UI_CLICK, 0.72, 1.06, 0.0)
         }
     } else if s.mode == MODE_POSTMATCH {
         if code == KEY_CODE_ENTER || code == 32 {
             s.start_match()
         } else if code == KEY_CODE_ESC {
             s.mode = MODE_MENU
-            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 0.92, 0.0)
+            s.play_sfx(SFX_UI_CLICK, 0.72, 0.92, 0.0)
         }
     }
 }
@@ -1412,6 +1613,12 @@ pub fn input_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel
         } else if kind == 3 && button == 0 {
             s.fire_held = false
         }
+    } else if kind == 1 {
+        if s.active_slider >= 0 {
+            s.handle_settings_drag(x)
+        }
+    } else if kind == 3 {
+        s.active_slider = -1
     } else if kind == 2 && button == 0 {
         if s.mode == MODE_MENU {
             s.handle_menu_click(x, y)
@@ -1448,6 +1655,54 @@ pub fn set_game_mode(mut s: State, gm: u32) {
 @export("hemorush_set_shot")
 pub fn set_shot(mut s: State, preset: u32) {
     s.apply_shot_preset(preset)
+}
+
+@export("hemorush_load_settings")
+pub fn load_settings(
+    mut s: State,
+    sens: f32,
+    fov_deg: f32,
+    music_vol: f32,
+    sfx_vol: f32,
+    invert_y: u32,
+) {
+    s.settings.load_validated(sens, fov_deg, music_vol, sfx_vol, invert_y)
+    s.sync_camera_fov()
+}
+
+@export("hemorush_settings_dirty")
+pub fn settings_dirty(s: State) -> u32 {
+    if s.settings.dirty { 1 } else { 0 }
+}
+
+@export("hemorush_clear_settings_dirty")
+pub fn clear_settings_dirty(mut s: State) {
+    s.settings.dirty = false
+}
+
+@export("hemorush_get_sensitivity")
+pub fn get_sensitivity(s: State) -> f32 {
+    s.settings.sensitivity
+}
+
+@export("hemorush_get_fov_deg")
+pub fn get_fov_deg(s: State) -> f32 {
+    s.settings.fov_deg
+}
+
+@export("hemorush_get_music_vol")
+pub fn get_music_vol(s: State) -> f32 {
+    s.settings.music_vol
+}
+
+@export("hemorush_get_sfx_vol")
+pub fn get_sfx_vol(s: State) -> f32 {
+    s.settings.sfx_vol
+}
+
+@export("hemorush_get_invert_y")
+pub fn get_invert_y(s: State) -> u32 {
+    if s.settings.invert_y { 1 } else { 0 }
 }
 
 @export("hemorush_load_records")

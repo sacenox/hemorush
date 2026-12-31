@@ -29,6 +29,11 @@ priv fn make_test_state() -> State {
         fps_cam: gota.camera.EMPTY_FPS_CAMERA
         input: gota.input.EMPTY_INPUT_STATE
         sfx: gota.audio.EMPTY_SOUND_QUEUE
+        loops: gota.audio.EMPTY_LOOP_BANK
+        settings: DEFAULT_SETTINGS
+        menu_settings_open: false
+        settings_focus: 0
+        active_slider: -1
         stats: EMPTY_STATS
         records: EMPTY_RECORDS
         banner: EMPTY_BANNER
@@ -595,10 +600,10 @@ test "wants pointer lock gating ribbon trails and all six shot presets render cl
     s.apply_shot_preset(99)
     assert(s.shot_preset == 0)
 
-    for preset in 1u32..=6u32 {
+    for preset in 1u32..=8u32 {
         s.apply_shot_preset(preset)
         assert(wants_pointer_lock(s) == 0)
-        if preset == 1 || preset == 2 || preset == 3 || preset == 4 {
+        if preset == 1 || preset == 2 || preset == 3 || preset == 4 || preset == 8 {
             assert(s.trails[0].active)
             assert(s.trails[0].trail.count >= 2)
         }
@@ -606,6 +611,178 @@ test "wants pointer lock gating ribbon trails and all six shot presets render cl
         assert(written > 20)
         assert(written < gota.render.CMD_CAPACITY)
     }
+}
+
+test "settings defaults clamping nan rejection and ffi round trip" {
+    let s = make_test_state()
+    assert(gota.math.absf(get_sensitivity(s) - 1.00) < 0.001)
+    assert(gota.math.absf(get_fov_deg(s) - 105.0) < 0.001)
+    assert(gota.math.absf(get_music_vol(s) - 0.55) < 0.001)
+    assert(gota.math.absf(get_sfx_vol(s) - 1.00) < 0.001)
+    assert(get_invert_y(s) == 0)
+    assert(settings_dirty(s) == 0)
+
+    let nan = 0.0f32 / 0.0f32
+    let inf = 1.0f32 / 0.0f32
+    load_settings(mut s, nan, inf, -2.0, 9.0, 1)
+    assert(gota.math.absf(get_sensitivity(s) - SENS_DEFAULT) < 0.001)
+    assert(gota.math.absf(get_fov_deg(s) - FOV_DEFAULT_DEG) < 0.001)
+    assert(gota.math.absf(get_music_vol(s) - 0.0) < 0.001)
+    assert(gota.math.absf(get_sfx_vol(s) - 1.0) < 0.001)
+    assert(get_invert_y(s) == 1)
+    assert(settings_dirty(s) == 0)
+
+    load_settings(mut s, 0.01, 200.0, 0.40, 0.75, 0)
+    assert(gota.math.absf(get_sensitivity(s) - SENS_MIN) < 0.001)
+    assert(gota.math.absf(get_fov_deg(s) - FOV_MAX_DEG) < 0.001)
+    assert(gota.math.absf(get_music_vol(s) - 0.40) < 0.001)
+    assert(gota.math.absf(get_sfx_vol(s) - 0.75) < 0.001)
+    assert(get_invert_y(s) == 0)
+
+    load_settings(mut s, 1.85, 115.0, 0.65, 0.80, 1)
+    assert(gota.math.absf(get_sensitivity(s) - 1.85) < 0.001)
+    assert(gota.math.absf(get_fov_deg(s) - 115.0) < 0.001)
+    assert(gota.math.absf(get_music_vol(s) - 0.65) < 0.001)
+    assert(gota.math.absf(get_sfx_vol(s) - 0.80) < 0.001)
+    assert(get_invert_y(s) == 1)
+
+    s.settings.reset_defaults()
+    assert(settings_dirty(s) == 1)
+    clear_settings_dirty(mut s)
+    assert(settings_dirty(s) == 0)
+    assert(gota.math.absf(get_fov_deg(s) - 105.0) < 0.001)
+}
+
+test "horizontal to vertical fov conversion scales hor plus cleanly" {
+    let v85 = hfov_deg_to_vfov_rad(85.0)
+    let v105 = hfov_deg_to_vfov_rad(105.0)
+    let v120 = hfov_deg_to_vfov_rad(120.0)
+    assert(gota.math.absf(v85 - 0.9516) < 0.005)
+    assert(gota.math.absf(v105 - 1.2651) < 0.005)
+    assert(gota.math.absf(v120 - 1.5447) < 0.005)
+    assert(v85 < v105 && v105 < v120)
+
+    let s = make_test_state()
+    s.start_match()
+    assert(gota.math.absf(s.fps_cam.fov_rad - v105) < 0.005)
+    load_settings(mut s, 1.0, 120.0, 0.55, 1.0, 0)
+    assert(gota.math.absf(s.fps_cam.fov_rad - v120) < 0.005)
+}
+
+test "sensitivity and invert y scale camera yaw and pitch accurately" {
+    let s = make_test_state()
+    s.start_match()
+    let yaw0 = s.fps_cam.yaw
+    let pitch0 = s.fps_cam.pitch
+    input_look(mut s, 100.0, 50.0)
+    s.step_sim(FIXED_DT)
+    let dyaw_1 = s.fps_cam.yaw - yaw0
+    let dpitch_1 = s.fps_cam.pitch - pitch0
+    assert(gota.math.absf(dyaw_1 - 100.0 * BASE_LOOK_SENS_RAD) < 0.001)
+    assert(gota.math.absf(dpitch_1 + 50.0 * BASE_LOOK_SENS_RAD) < 0.001)
+
+    load_settings(mut s, 2.0, 105.0, 0.55, 1.0, 1)
+    let yaw1 = s.fps_cam.yaw
+    let pitch1 = s.fps_cam.pitch
+    input_look(mut s, 100.0, 50.0)
+    s.step_sim(FIXED_DT)
+    let dyaw_2 = s.fps_cam.yaw - yaw1
+    let dpitch_2 = s.fps_cam.pitch - pitch1
+    assert(gota.math.absf(dyaw_2 - 200.0 * BASE_LOOK_SENS_RAD) < 0.001)
+    assert(dpitch_2 > 0.0)
+    assert(gota.math.absf(dpitch_2 - 100.0 * BASE_LOOK_SENS_RAD) < 0.001)
+}
+
+test "music loop volume ducking overdrive pitch and sfx volume scaling" {
+    let (g_play, p_play) = compute_music_loop_params(MODE_PLAYING, false, false, 0.55)
+    assert(gota.math.absf(g_play - 0.55) < 0.001)
+    assert(gota.math.absf(p_play - 1.0) < 0.001)
+
+    let (g_od, p_od) = compute_music_loop_params(MODE_PLAYING, true, false, 0.55)
+    assert(gota.math.absf(g_od - 0.55) < 0.001)
+    assert(gota.math.absf(p_od - OVERDRIVE_MUSIC_PITCH) < 0.001)
+
+    let (g_menu, p_menu) = compute_music_loop_params(MODE_MENU, false, false, 0.55)
+    assert(gota.math.absf(g_menu - 0.55 * MUSIC_DUCK_FACTOR) < 0.001)
+    assert(gota.math.absf(p_menu - 1.0) < 0.001)
+
+    let (g_pause, _) = compute_music_loop_params(MODE_PAUSED, true, false, 0.80)
+    assert(gota.math.absf(g_pause - 0.80 * MUSIC_DUCK_FACTOR) < 0.001)
+
+    let (g_mute, _) = compute_music_loop_params(MODE_PLAYING, true, true, 0.80)
+    assert(g_mute == 0.0)
+
+    let (g_zero, _) = compute_music_loop_params(MODE_PLAYING, false, false, 0.0)
+    assert(g_zero == 0.0)
+
+    let s = make_test_state()
+    load_settings(mut s, 1.0, 105.0, 0.55, 0.0, 0)
+    s.start_match()
+    assert(s.sfx.count == 0)
+
+    load_settings(mut s, 1.0, 105.0, 0.55, 0.50, 0)
+    s.sfx.advance(1.0)
+    s.pilots[0].fire_cooldown = 0.0
+    assert(s.fire_rocket(0))
+    assert(s.sfx.count == 1)
+    assert(s.sfx.events[0].vol > 0.35 && s.sfx.events[0].vol < 0.52)
+
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+    s.pilots[0].overdrive_timer = 12.0
+    let _ = s.step_frame(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    assert(s.loops.voices[0].cue_id == SFX_MUSIC_LOOP)
+    assert(gota.math.absf(s.loops.voices[0].gain - 0.55) < 0.001)
+    assert(gota.math.absf(s.loops.voices[0].pitch - OVERDRIVE_MUSIC_PITCH) < 0.001)
+}
+
+test "settings overlay and pause panel click drag and keyboard navigation" {
+    let s = make_test_state()
+    let ml = compute_menu_layout(1280.0, 720.0)
+    assert(!s.menu_settings_open)
+
+    input_pointer(mut s, 2, ml.set_x + ml.set_w * 0.5, ml.set_y + ml.set_h * 0.5, 0, 0.0)
+    assert(s.menu_settings_open)
+
+    let pl = compute_settings_panel_layout(1280.0, 720.0, false)
+    let fov_ry = pl.rows_y0 + (pl.row_h + pl.row_gap)
+    input_pointer(mut s, 2, pl.plus_x + pl.btn_sz * 0.5, fov_ry + pl.row_h * 0.5, 0, 0.0)
+    assert(gota.math.absf(s.settings.fov_deg - 110.0) < 0.001)
+    assert(s.settings.dirty)
+
+    let sens_ry = pl.rows_y0
+    input_pointer(mut s, 2, pl.track_x + pl.track_w * 0.5, sens_ry + pl.row_h * 0.5, 0, 0.0)
+    assert(s.active_slider == 0)
+    input_pointer(mut s, 1, pl.track_x + pl.track_w, sens_ry + pl.row_h * 0.5, 0, 0.0)
+    assert(gota.math.absf(s.settings.sensitivity - SENS_MAX) < 0.001)
+    input_pointer(mut s, 3, pl.track_x + pl.track_w, sens_ry + pl.row_h * 0.5, 0, 0.0)
+    assert(s.active_slider == -1)
+
+    let inv_ry = pl.rows_y0 + 4.0 * (pl.row_h + pl.row_gap)
+    input_pointer(mut s, 2, pl.toggle_x + pl.toggle_w * 0.75, inv_ry + pl.row_h * 0.5, 0, 0.0)
+    assert(s.settings.invert_y)
+
+    input_key(mut s, KEY_CODE_ESC, 0, 1, 0)
+    assert(!s.menu_settings_open)
+
+    input_key(mut s, 115, 0, 1, 0)
+    assert(s.menu_settings_open)
+    s.settings_focus = SETTINGS_ROW_MUSIC
+    input_key(mut s, KEY_CODE_RIGHT, 0, 1, 0)
+    assert(gota.math.absf(s.settings.music_vol - 0.60) < 0.001)
+    input_key(mut s, KEY_CODE_ESC, 0, 1, 0)
+
+    s.start_match()
+    s.mode = MODE_PAUSED
+    s.settings_focus = SETTINGS_ROW_FOV
+    input_key(mut s, KEY_CODE_RIGHT, 0, 1, 0)
+    assert(gota.math.absf(s.settings.fov_deg - 115.0) < 0.001)
+    assert(gota.math.absf(s.fps_cam.fov_rad - hfov_deg_to_vfov_rad(115.0)) < 0.005)
+
+    let ppl = compute_settings_panel_layout(1280.0, 720.0, true)
+    input_pointer(mut s, 2, ppl.resume_x + ppl.resume_w * 0.5, ppl.resume_y + ppl.resume_h * 0.5, 0, 0.0)
+    assert(s.mode == MODE_PLAYING)
 }
 
 test "sprinter 13 bone fk rig evaluates finite matrices across anim states" {

@@ -1,0 +1,7 @@
+Package {
+    name: "hemorush.music_gen"
+    src: "."
+    entry: "hemorush.music_gen.main"
+    caps: [.Fs, .Stdio]
+    test_caps: [.Fs, .Stdio]
+}
