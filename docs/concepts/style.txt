@@ -1,0 +1,35 @@
+HEMORUSH — Blood Velodrome + R1 Syringe Sprinter Art Direction & Style Spec
+
+Core Aesthetic:
+- Bold inked cel-shaded 1970s Swiss-Brutalist Olympic Blood-Sport Velodrome (Rollerdrome x Akira x 1972 Munich Olympic Poster x Hi-Fi Rush).
+- Open-sky sunlit concrete half-pipe bowls and amphitheaters framed by stark graphic ink contours, racing chevrons, functional elevation pylons, and blazing arterial crimson accents.
+- Instant midair silhouette readability at 1000-2000 u/s: dark tarmac-and-crimson robotic pilots and glowing rockets pop unmistakably against chalk-white concrete and pale alpine ice-blue sky.
+
+Strict Hex Palette:
+- Chalk Concrete (Sunlit Bowl):  #ece8df (sunlit brushed concrete ramps, launch walls, rim decks)
+- Concrete Midtone:              #b8b6b0 (cool shaded concrete facets, recessed panels, structural ribs)
+- Graphic Ink Shadow:            #282b30 (crisp stepped cel shadows, architectural bevel depth, heavy linework)
+- Arterial Signal Crimson:       #dc1c1a (primary hero blood-sport accent, racing stripes, conduit fluid, gib mist; wet shadow #8e0e12; explosion hot core #ff5540)
+- Tarmac Jet-Black:              #121417 (racing chevrons, carbon sprint blades, crisp ink contours, split-flap HUD plates)
+- Alpine Ice-Blue Sky:           #d8e8f2 zenith to #eef3f6 horizon (bright open sky for maximum aerial silhouette contrast)
+- Overdrive Electric Cyan:       #38d8ff with #ffffff core (exclusively reserved for 2x-speed Overdrive rockets, trails, and aura)
+
+Hero Combatant Chassis (Locked: R1 // SYRINGE SPRINTER):
+- Clear pressurized glass blood-torso revealing sloshing arterial-crimson fluid core.
+- Carbon-fiber Olympic sprint-blade legs engineered for extreme rocket-jump launches and aerial poise.
+- Cyclops camera-optic head with stark white-and-tarmac ceramic armor plates and crisp black ink panel lines.
+
+Signature Visual Touches (Non-Negotiable):
+1. Functional 256 / 512 / 1024 Elevation Pylons: monumental brutalist concrete towers inlaid with vertical glowing pressurized crimson glass conduits and stenciled altitude numerals so players read Bronze/Silver/Gold/Platinum midair thresholds in 3D space.
+2. Persistent Midair Blood-Splatter Decals: every midair gib erupts into stylized crimson mist, flying chassis shards, dynamic red flash lighting, and persistent arterial splatters painted directly onto the concrete ramps for the duration of the match.
+3. Pressurized Crimson Glass Launcher Viewmodel: matte-white, tarmac-black, and signal-red pneumatic rocket launcher featuring a translucent pressurized crimson glass barrel chamber (KHR_materials_transmission), analog pressure gauge, punchy comic muzzle flash, and crisp spring recoil kick.
+4. Artisanal 1970s Swiss Motorsport HUD: zero DOM overlays, zero generic sci-fi glassmorphism. Render split-flap race clock, scoreboard, surgical elevation crosshair, analog arc air-speedometer, 5 glass blood-vial Overdrive pips, and bold diagonal Bronze/Silver/Gold/Platinum midair and Head Stomp ribbons inside WebGL2 via Blood render commands.
+5. Showcase-First Visual Craft Bar: every 3D asset sculpted in Blood via Baku with clean UVs, baked PBR/AO/ink maps, and verified against Cycles-vs-GLB visual QA and the locked concept plates below.
+
+Reference Plates in docs/concepts/:
+- 01-gameplay-velodrome.jpg   Primary gameplay view: sweeping concrete velodrome bowl, crimson chevrons, 256/512/1024 arterial pylons, R1 aerial duel, and pressurized glass launcher viewmodel
+- 02-gameplay-olympiad.jpg    Sanguine Olympiad vista: sunlit brutalist stadium architecture, stark graphic ink shadows, midair gib bursts, and alpine sky silhouette contrast
+- 03-gameplay-pulse.jpg       Pulse Bowl action framing: high-altitude rocket-jump chains, blood-splatter decals on concrete ramps, and Overdrive cyan rocket contrast
+- 04-actors-weapons-kit.jpg   Modular velodrome arena kit, pressurized crimson glass rocket launcher, crimson & Overdrive rockets, glass blood-vial packs, and VFX language
+- 05-hud-menus.jpg            1970s Swiss motorsport HUD detail: split-flap clock, scoreboard, surgical crosshair, air-speedometer, 5 blood-vial Overdrive pips, tier ribbons, and match telemetry slip
+- 06-pilots-robotics.jpg      Locked R1 // SYRINGE SPRINTER robotic combatant chassis sheet (pressurized glass blood-torso, carbon Olympic sprint blades, cyclops camera-optic head)

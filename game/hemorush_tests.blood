@@ -1,0 +1,59 @@
+namespace hemorush
+
+priv fn approx(a: f32, b: f32, eps: f32) -> bool {
+    gota.math.absf(a - b) <= eps
+}
+
+priv fn make_state() -> State {
+    let s = State {
+        pos: gota.math.ZERO
+        vel: gota.math.ZERO
+        elapsed: 0.0
+        score: 0
+        vials: 0
+        overdrive_timer: 0.0
+    }
+    s.init()
+    s
+}
+
+test "scale conversion matches 32 units per meter" {
+    assert(approx(meters_to_units(1.0), 32.0, 0.0001))
+    assert(approx(units_to_meters(128.0), 4.0, 0.0001))
+    assert(approx(units_to_meters(1024.0), 32.0, 0.0001))
+}
+
+test "midair elevation tiers award bronze silver gold platinum points" {
+    assert(tier_points(classify_midair_tier(128.0)) == 1)
+    assert(tier_points(classify_midair_tier(256.0)) == 1)
+    assert(tier_points(classify_midair_tier(257.0)) == 2)
+    assert(tier_points(classify_midair_tier(512.0)) == 2)
+    assert(tier_points(classify_midair_tier(612.0)) == 4)
+    assert(tier_points(classify_midair_tier(1024.0)) == 4)
+    assert(tier_points(classify_midair_tier(1025.0)) == 8)
+}
+
+test "five blood vials trigger 30 second overdrive" {
+    let s = make_state()
+    for _ in 0u32..4u32 {
+        s.collect_vial()
+        assert(approx(s.overdrive_timer, 0.0, 0.0001))
+    }
+    assert(s.vials == 4)
+    s.collect_vial()
+    assert(s.vials == 0)
+    assert(approx(s.overdrive_timer, 30.0, 0.0001))
+    s.step(1.5)
+    assert(approx(s.overdrive_timer, 28.5, 0.0001))
+}
+
+test "state step integrates velocity and accumulates score" {
+    let s = make_state()
+    s.vel = gota.math.vec3(10.0, 0.0, -5.0)
+    s.step(0.5)
+    assert(approx(s.pos.x, 5.0, 0.0001))
+    assert(approx(s.pos.z, -2.5, 0.0001))
+    let pts = s.award_midair(612.0)
+    assert(pts == 4)
+    assert(s.score == 4)
+}

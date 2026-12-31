@@ -1,0 +1,108 @@
+namespace hemorush
+
+pub const UNITS_PER_METER: f32 = 32.0
+pub const METERS_PER_UNIT: f32 = 0.03125
+pub const MIN_MIDAIR_HEIGHT_U: f32 = 128.0
+pub const BRONZE_MAX_U: f32 = 256.0
+pub const SILVER_MAX_U: f32 = 512.0
+pub const GOLD_MAX_U: f32 = 1024.0
+pub const ROCKET_SPEED_U: f32 = 1000.0
+pub const OVERDRIVE_ROCKET_SPEED_U: f32 = 2000.0
+pub const OVERDRIVE_VIALS_REQUIRED: u32 = 5
+
+pub enum MidairTier {
+    Bronze
+    Silver
+    Gold
+    Platinum
+}
+
+@repr(C)
+pub struct State {
+    pub pos: gota.math.Vec3
+    pub vel: gota.math.Vec3
+    pub elapsed: f32
+    pub score: i32
+    pub vials: u32
+    pub overdrive_timer: f32
+}
+
+pub fn meters_to_units(meters: f32) -> f32 {
+    meters * UNITS_PER_METER
+}
+
+pub fn units_to_meters(units: f32) -> f32 {
+    units * METERS_PER_UNIT
+}
+
+pub fn classify_midair_tier(height_u: f32) -> MidairTier {
+    if height_u <= BRONZE_MAX_U {
+        .Bronze
+    } else if height_u <= SILVER_MAX_U {
+        .Silver
+    } else if height_u <= GOLD_MAX_U {
+        .Gold
+    } else {
+        .Platinum
+    }
+}
+
+pub fn tier_points(tier: MidairTier) -> i32 {
+    match tier {
+        .Bronze => 1
+        .Silver => 2
+        .Gold => 4
+        .Platinum => 8
+    }
+}
+
+pub fn State.init(mut s: State) {
+    s.pos = gota.math.ZERO
+    s.vel = gota.math.ZERO
+    s.elapsed = 0.0
+    s.score = 0
+    s.vials = 0
+    s.overdrive_timer = 0.0
+}
+
+pub fn State.step(mut s: State, dt: f32) {
+    s.elapsed += dt
+    if s.overdrive_timer > 0.0 {
+        s.overdrive_timer = gota.math.maxf(0.0, s.overdrive_timer - dt)
+    }
+    s.pos = s.pos.add(s.vel.scale(dt))
+}
+
+pub fn State.collect_vial(mut s: State) {
+    s.vials += 1
+    if s.vials >= OVERDRIVE_VIALS_REQUIRED {
+        s.vials = 0
+        s.overdrive_timer = 30.0
+    }
+}
+
+pub fn State.award_midair(mut s: State, height_u: f32) -> i32 {
+    let pts = tier_points(classify_midair_tier(height_u))
+    s.score += pts
+    pts
+}
+
+@export("hemorush_init")
+pub fn init(mut s: State) {
+    s.init()
+}
+
+@export("hemorush_step")
+pub fn step(mut s: State, dt: f32) {
+    s.step(dt)
+}
+
+@export("hemorush_get_score")
+pub fn get_score(s: State) -> i32 {
+    s.score
+}
+
+@export("hemorush_get_vials")
+pub fn get_vials(s: State) -> u32 {
+    s.vials
+}

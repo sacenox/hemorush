@@ -1,0 +1,9 @@
+Package {
+    name: "hemorush"
+    src: "."
+    entry: "hemorush"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["hemorush_*"] }
+    deps: [Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.4.0", path: "pkg/math" } }]
+}
