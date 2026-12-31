@@ -1,5 +1,7 @@
 import { bootGame } from './shell.js';
 
+const STORAGE_KEY = 'hemorush_records_v1';
+
 const AUDIO_CUES = [
   null,
   './audio/rocket_fire.wav',
@@ -96,19 +98,77 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
 `;
 
 const SHOT_IDS = {
+  velodrome: 1,
   gameplay: 1,
-  'midair-gib': 2,
-  'arena-select': 3,
-  'telemetry-slip': 4,
+  'spire-pit': 2,
+  'amphi-ring': 3,
+  'midair-gib': 4,
+  'arena-select': 5,
+  'telemetry-slip': 6,
 };
 
-function parseShotParam() {
+function sanitizeInt(val, maxVal) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
+  const n = Math.trunc(val);
+  if (n < 0 || n > maxVal) return 0;
+  return n;
+}
+
+const persistence = {
+  load(blood, statePtr) {
+    if (typeof blood.hemorush_load_records !== 'function') return;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw || raw.length > 512) return;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj !== 'object') return;
+      const bestScore = sanitizeInt(obj.bestScore, 9999);
+      const bestHeight = sanitizeInt(obj.bestHeight, 10000);
+      const bestMidairs = sanitizeInt(obj.bestMidairs, 999);
+      const matchesWon = sanitizeInt(obj.matchesWon, 99999);
+      blood.hemorush_load_records(statePtr, bestScore, bestHeight, bestMidairs >>> 0, matchesWon >>> 0);
+    } catch {}
+  },
+  isDirty(blood, statePtr) {
+    return typeof blood.hemorush_records_dirty === 'function' && blood.hemorush_records_dirty(statePtr) !== 0;
+  },
+  save(blood, statePtr) {
+    try {
+      const payload = {
+        bestScore: sanitizeInt(blood.hemorush_get_best_score?.(statePtr), 9999),
+        bestHeight: sanitizeInt(blood.hemorush_get_best_height?.(statePtr), 10000),
+        bestMidairs: sanitizeInt(blood.hemorush_get_best_midairs?.(statePtr), 999),
+        matchesWon: sanitizeInt(blood.hemorush_get_matches_won?.(statePtr), 99999),
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      blood.hemorush_clear_records_dirty?.(statePtr);
+    } catch {}
+  },
+};
+
+function parseQueryParams() {
   const params = new URLSearchParams(window.location.search);
-  const shot = params.get('shot');
-  if (!shot) return 0;
-  if (SHOT_IDS[shot]) return SHOT_IDS[shot];
-  const n = Number(shot);
-  return Number.isInteger(n) && n > 0 ? n : 0;
+  const shotRaw = params.get('shot');
+  let shotId = 0;
+  if (shotRaw) {
+    if (SHOT_IDS[shotRaw]) {
+      shotId = SHOT_IDS[shotRaw];
+    } else {
+      const n = Number(shotRaw);
+      if (Number.isInteger(n) && n > 0 && n <= 6) shotId = n;
+    }
+  }
+  const arenaRaw = params.get('arena');
+  let arenaId = -1;
+  if (arenaRaw !== null && arenaRaw !== '') {
+    const a = Number(arenaRaw);
+    if (Number.isInteger(a) && a >= 0 && a <= 2) arenaId = a;
+  }
+  const modeRaw = params.get('mode');
+  let gameMode = -1;
+  if (modeRaw === 'ffa') gameMode = 1;
+  else if (modeRaw === 'duel') gameMode = 0;
+  return { shotId, arenaId, gameMode };
 }
 
 bootGame({
@@ -121,10 +181,17 @@ bootGame({
   audioOptions: { masterGain: 0.72, debounceMs: 18 },
   shaders: { glbCustomFs: GLB_CUSTOM_FS },
   pointerLock: true,
+  persistence,
   onInit({ blood, statePtr }) {
-    const shotId = parseShotParam();
+    const { shotId, arenaId, gameMode } = parseQueryParams();
+    if (arenaId >= 0 && typeof blood.hemorush_set_arena === 'function') {
+      blood.hemorush_set_arena(statePtr, arenaId >>> 0);
+    }
+    if (gameMode >= 0 && typeof blood.hemorush_set_game_mode === 'function') {
+      blood.hemorush_set_game_mode(statePtr, gameMode >>> 0);
+    }
     if (shotId > 0 && typeof blood.hemorush_set_shot === 'function') {
-      blood.hemorush_set_shot(statePtr, shotId);
+      blood.hemorush_set_shot(statePtr, shotId >>> 0);
     }
   },
   debugHooks({ blood, statePtr }) {
@@ -132,16 +199,30 @@ bootGame({
       setShot(id) {
         const sid = typeof id === 'string' ? (SHOT_IDS[id] || 0) : (Number(id) || 0);
         if (typeof blood.hemorush_set_shot === 'function') {
-          blood.hemorush_set_shot(statePtr, sid);
+          blood.hemorush_set_shot(statePtr, sid >>> 0);
+        }
+      },
+      setArena(id) {
+        const aid = Number(id);
+        if (Number.isInteger(aid) && aid >= 0 && aid <= 2 && typeof blood.hemorush_set_arena === 'function') {
+          blood.hemorush_set_arena(statePtr, aid >>> 0);
+        }
+      },
+      setGameMode(gm) {
+        const val = gm === 'ffa' || gm === 1 ? 1 : 0;
+        if (typeof blood.hemorush_set_game_mode === 'function') {
+          blood.hemorush_set_game_mode(statePtr, val >>> 0);
         }
       },
       getStats() {
         return {
           mode: blood.hemorush_get_mode ? blood.hemorush_get_mode(statePtr) : 0,
+          arena: blood.hemorush_get_arena ? blood.hemorush_get_arena(statePtr) : 0,
           score: blood.hemorush_get_score ? blood.hemorush_get_score(statePtr) : 0,
           botScore: blood.hemorush_get_bot_score ? blood.hemorush_get_bot_score(statePtr) : 0,
           vials: blood.hemorush_get_vials ? blood.hemorush_get_vials(statePtr) : 0,
           wantsLock: blood.hemorush_wants_pointer_lock ? blood.hemorush_wants_pointer_lock(statePtr) : 0,
+          bestScore: blood.hemorush_get_best_score ? blood.hemorush_get_best_score(statePtr) : 0,
         };
       },
     };

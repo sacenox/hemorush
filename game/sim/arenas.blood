@@ -1,0 +1,406 @@
+namespace hemorush
+
+pub const VELODROME_HALF_W: f32 = 14.0
+pub const VELODROME_HALF_L: f32 = 20.0
+pub const VELODROME_SKY_H: f32 = 54.0
+
+pub const SPIRE_HALF_S: f32 = 10.0
+pub const SPIRE_SKY_H: f32 = 60.0
+
+pub const AMPHI_OUTER_R: f32 = 20.5
+pub const AMPHI_SKY_H: f32 = 54.0
+pub const AMPHI_TIER1_SEGS: u32 = 12
+pub const AMPHI_TIER2_SEGS: u32 = 16
+
+@repr(C)
+@derive(Copy)
+pub struct PylonDef {
+    pub asset_id: u32
+    pub x: f32
+    pub z: f32
+    pub yaw: f32
+    pub half_w: f32
+    pub height: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct RampStripDef {
+    pub cx: f32
+    pub cz: f32
+    pub half_w: f32
+    pub yaw: f32
+}
+
+pub const VELODROME_PYLONS: [PylonDef; 6] = [
+    PylonDef { asset_id: ASSET_PYLON_256, x: -10.5, z: -18.0, yaw: 0.24, half_w: 1.10, height: 9.0 },
+    PylonDef { asset_id: ASSET_PYLON_512, x: 0.0, z: -19.2, yaw: 0.0, half_w: 1.20, height: 17.5 },
+    PylonDef { asset_id: ASSET_PYLON_1024, x: 11.2, z: -16.8, yaw: -0.34, half_w: 1.40, height: 26.0 },
+    PylonDef { asset_id: ASSET_PYLON_256, x: 10.5, z: 18.0, yaw: 3.3815927, half_w: 1.10, height: 9.0 },
+    PylonDef { asset_id: ASSET_PYLON_512, x: 0.0, z: 19.2, yaw: 3.1415927, half_w: 1.20, height: 17.5 },
+    PylonDef { asset_id: ASSET_PYLON_1024, x: -11.2, z: 16.8, yaw: 2.8015927, half_w: 1.40, height: 26.0 },
+]
+
+pub const SPIRE_PYLONS: [PylonDef; 4] = [
+    PylonDef { asset_id: ASSET_PYLON_512, x: -8.2, z: -8.2, yaw: 0.7853982, half_w: 1.20, height: 17.5 },
+    PylonDef { asset_id: ASSET_PYLON_1024, x: 8.2, z: -8.2, yaw: -0.7853982, half_w: 1.40, height: 26.0 },
+    PylonDef { asset_id: ASSET_PYLON_256, x: -8.2, z: 8.2, yaw: 2.3561945, half_w: 1.10, height: 9.0 },
+    PylonDef { asset_id: ASSET_PYLON_512, x: 8.2, z: 8.2, yaw: -2.3561945, half_w: 1.20, height: 17.5 },
+]
+
+pub const AMPHI_PYLONS: [PylonDef; 4] = [
+    PylonDef { asset_id: ASSET_PYLON_256, x: -10.8, z: -10.8, yaw: 0.7853982, half_w: 1.10, height: 9.0 },
+    PylonDef { asset_id: ASSET_PYLON_1024, x: 10.8, z: -10.8, yaw: -0.7853982, half_w: 1.40, height: 26.0 },
+    PylonDef { asset_id: ASSET_PYLON_512, x: -10.8, z: 10.8, yaw: 2.3561945, half_w: 1.20, height: 17.5 },
+    PylonDef { asset_id: ASSET_PYLON_512, x: 10.8, z: 10.8, yaw: -2.3561945, half_w: 1.20, height: 17.5 },
+]
+
+pub const VELODROME_RAMPS: [RampStripDef; 4] = [
+    RampStripDef { cx: -3.5, cz: -6.0, half_w: 2.0, yaw: 0.0 },
+    RampStripDef { cx: 3.5, cz: -6.0, half_w: 2.0, yaw: 0.0 },
+    RampStripDef { cx: -3.5, cz: 12.0, half_w: 2.0, yaw: 3.1415927 },
+    RampStripDef { cx: 3.5, cz: 12.0, half_w: 2.0, yaw: 3.1415927 },
+]
+
+pub const AMPHI_RAMPS: [RampStripDef; 4] = [
+    RampStripDef { cx: 0.0, cz: -8.6, half_w: 2.0, yaw: 0.0 },
+    RampStripDef { cx: 0.0, cz: 8.6, half_w: 2.0, yaw: 3.1415927 },
+    RampStripDef { cx: -8.6, cz: 0.0, half_w: 2.0, yaw: 1.5707964 },
+    RampStripDef { cx: 8.6, cz: 0.0, half_w: 2.0, yaw: -1.5707964 },
+]
+
+pub fn arena_jumppad_count(arena: u32) -> u64 {
+    if arena == ARENA_VELODROME { 2 } else { 1 }
+}
+
+pub fn arena_jumppad_pos(arena: u32, idx: u64) -> gota.math.Vec3 {
+    if arena == ARENA_VELODROME {
+        if idx == 0 { gota.math.vec3(-10.0, 0.0, 0.0) } else { gota.math.vec3(10.0, 0.0, 0.0) }
+    } else {
+        gota.math.vec3(0.0, 0.0, 0.0)
+    }
+}
+
+pub fn arena_jumppad_launch_vy(arena: u32) -> f32 {
+    if arena == ARENA_SPIRE_PIT { SPIRE_JUMPPAD_LAUNCH_VY } else { JUMPPAD_LAUNCH_VY }
+}
+
+pub fn arena_bounds_xz(arena: u32) -> (f32, f32) {
+    if arena == ARENA_SPIRE_PIT {
+        (9.5, 9.5)
+    } else if arena == ARENA_AMPHI_RING {
+        (17.0, 17.0)
+    } else {
+        (13.0, 19.0)
+    }
+}
+
+pub fn arena_spawn_point(arena: u32, idx: u32) -> (gota.math.Vec3, f32) {
+    let m = idx % 4
+    if arena == ARENA_SPIRE_PIT {
+        if m == 0 { (gota.math.vec3(-9.2, 4.42, 9.2), 0.7853982) }
+        else if m == 1 { (gota.math.vec3(9.2, 4.42, -9.2), -2.3561945) }
+        else if m == 2 { (gota.math.vec3(9.2, 4.42, 9.2), -0.7853982) }
+        else { (gota.math.vec3(-9.2, 4.42, -9.2), 2.3561945) }
+    } else if arena == ARENA_AMPHI_RING {
+        if m == 0 { (gota.math.vec3(0.0, 3.22, 15.2), 0.0) }
+        else if m == 1 { (gota.math.vec3(0.0, 3.22, -15.2), gota.math.PI) }
+        else if m == 2 { (gota.math.vec3(-15.2, 3.22, 0.0), std.f32.HALF_PI) }
+        else { (gota.math.vec3(15.2, 3.22, 0.0), -std.f32.HALF_PI) }
+    } else {
+        if m == 0 { (gota.math.vec3(0.0, 0.90, 14.5), 0.0) }
+        else if m == 1 { (gota.math.vec3(0.0, 0.90, -14.5), gota.math.PI) }
+        else if m == 2 { (gota.math.vec3(-10.0, 0.90, 10.5), 0.58) }
+        else { (gota.math.vec3(10.0, 0.90, -10.5), -2.56) }
+    }
+}
+
+priv fn push_tri(mut tris: Vec<gota.physics.Tri>, a: gota.math.Vec3, b: gota.math.Vec3, c: gota.math.Vec3, surface_id: u32) {
+    let e1 = b.sub(a)
+    let e2 = c.sub(a)
+    if e1.cross(e2).len_sq() > 1.0e-6 {
+        tris.push(gota.physics.Tri.new(a, b, c, surface_id, -1))
+    }
+}
+
+priv fn push_quad(mut tris: Vec<gota.physics.Tri>, p0: gota.math.Vec3, p1: gota.math.Vec3, p2: gota.math.Vec3, p3: gota.math.Vec3, surface_id: u32) {
+    push_tri(mut tris, p0, p1, p2, surface_id)
+    push_tri(mut tris, p0, p2, p3, surface_id)
+}
+
+priv fn rot_y_pt(p: gota.math.Vec3, cx: f32, cy: f32, cz: f32, yaw: f32) -> gota.math.Vec3 {
+    let c = gota.math.cosf(yaw)
+    let s = gota.math.sinf(yaw)
+    gota.math.vec3(
+        cx + p.x * c + p.z * s,
+        cy + p.y,
+        cz - p.x * s + p.z * c,
+    )
+}
+
+priv fn add_halfpipe_strip(mut tris: Vec<gota.physics.Tri>, cx: f32, base_y: f32, cz: f32, half_w: f32, yaw: f32) {
+    let r: f32 = 3.50
+    let half_pi: f32 = 1.5707963
+    let segs: u32 = 8
+    let zs = [0.0f32; 10]
+    let ys = [0.0f32; 10]
+    for k in 0u32..=segs {
+        if k == 0 {
+            zs[0] = 2.0
+            ys[0] = 0.0
+        } else if k == segs {
+            zs[k.to_u64()] = -1.50
+            ys[k.to_u64()] = 3.50
+        } else {
+            let th = half_pi * k.to_f32() / segs.to_f32()
+            zs[k.to_u64()] = 2.0 - r * gota.math.sinf(th)
+            ys[k.to_u64()] = r - r * gota.math.cosf(th)
+        }
+    }
+    zs[9] = -2.0
+    ys[9] = 3.50
+    for i in 0u64..9u64 {
+        let p0 = rot_y_pt(gota.math.vec3(-half_w, ys[i], zs[i]), cx, base_y, cz, yaw)
+        let p1 = rot_y_pt(gota.math.vec3(half_w, ys[i], zs[i]), cx, base_y, cz, yaw)
+        let p2 = rot_y_pt(gota.math.vec3(half_w, ys[i + 1], zs[i + 1]), cx, base_y, cz, yaw)
+        let p3 = rot_y_pt(gota.math.vec3(-half_w, ys[i + 1], zs[i + 1]), cx, base_y, cz, yaw)
+        push_quad(mut tris, p0, p1, p2, p3, 2)
+    }
+}
+
+priv fn add_ramp_strip(mut tris: Vec<gota.physics.Tri>, def: RampStripDef) {
+    let r: f32 = 4.24
+    let theta_max: f32 = 1.0142751
+    let segs: u32 = 8
+    let zs = [0.0f32; 10]
+    let ys = [0.0f32; 10]
+    for k in 0u32..=segs {
+        if k == 0 {
+            zs[0] = 2.0
+            ys[0] = 0.0
+        } else if k == segs {
+            zs[k.to_u64()] = -1.60
+            ys[k.to_u64()] = 2.00
+        } else {
+            let th = theta_max * k.to_f32() / segs.to_f32()
+            zs[k.to_u64()] = 2.0 - r * gota.math.sinf(th)
+            ys[k.to_u64()] = r - r * gota.math.cosf(th)
+        }
+    }
+    zs[9] = -2.0
+    ys[9] = 2.00
+    let hw = def.half_w
+    for i in 0u64..9u64 {
+        let p0 = rot_y_pt(gota.math.vec3(-hw, ys[i], zs[i]), def.cx, 0.0, def.cz, def.yaw)
+        let p1 = rot_y_pt(gota.math.vec3(hw, ys[i], zs[i]), def.cx, 0.0, def.cz, def.yaw)
+        let p2 = rot_y_pt(gota.math.vec3(hw, ys[i + 1], zs[i + 1]), def.cx, 0.0, def.cz, def.yaw)
+        let p3 = rot_y_pt(gota.math.vec3(-hw, ys[i + 1], zs[i + 1]), def.cx, 0.0, def.cz, def.yaw)
+        push_quad(mut tris, p0, p1, p2, p3, 3)
+    }
+    let b0 = rot_y_pt(gota.math.vec3(hw, 0.0, -2.0), def.cx, 0.0, def.cz, def.yaw)
+    let b1 = rot_y_pt(gota.math.vec3(-hw, 0.0, -2.0), def.cx, 0.0, def.cz, def.yaw)
+    let b2 = rot_y_pt(gota.math.vec3(-hw, 2.0, -2.0), def.cx, 0.0, def.cz, def.yaw)
+    let b3 = rot_y_pt(gota.math.vec3(hw, 2.0, -2.0), def.cx, 0.0, def.cz, def.yaw)
+    push_quad(mut tris, b0, b1, b2, b3, 3)
+    let r_base = rot_y_pt(gota.math.vec3(hw, 0.0, -2.0), def.cx, 0.0, def.cz, def.yaw)
+    let l_base = rot_y_pt(gota.math.vec3(-hw, 0.0, -2.0), def.cx, 0.0, def.cz, def.yaw)
+    for i in 0u64..9u64 {
+        let r0 = rot_y_pt(gota.math.vec3(hw, ys[i], zs[i]), def.cx, 0.0, def.cz, def.yaw)
+        let r1 = rot_y_pt(gota.math.vec3(hw, ys[i + 1], zs[i + 1]), def.cx, 0.0, def.cz, def.yaw)
+        push_tri(mut tris, r_base, r1, r0, 3)
+        let l0 = rot_y_pt(gota.math.vec3(-hw, ys[i], zs[i]), def.cx, 0.0, def.cz, def.yaw)
+        let l1 = rot_y_pt(gota.math.vec3(-hw, ys[i + 1], zs[i + 1]), def.cx, 0.0, def.cz, def.yaw)
+        push_tri(mut tris, l_base, l0, l1, 3)
+    }
+}
+
+priv fn add_box_collider(
+    mut tris: Vec<gota.physics.Tri>,
+    cx: f32,
+    cz: f32,
+    hx: f32,
+    hz: f32,
+    y0: f32,
+    y1: f32,
+    yaw: f32,
+    surface_id: u32,
+) {
+    let f0 = rot_y_pt(gota.math.vec3(-hx, y0, hz), cx, 0.0, cz, yaw)
+    let f1 = rot_y_pt(gota.math.vec3(hx, y0, hz), cx, 0.0, cz, yaw)
+    let f2 = rot_y_pt(gota.math.vec3(hx, y1, hz), cx, 0.0, cz, yaw)
+    let f3 = rot_y_pt(gota.math.vec3(-hx, y1, hz), cx, 0.0, cz, yaw)
+    let k0 = rot_y_pt(gota.math.vec3(hx, y0, -hz), cx, 0.0, cz, yaw)
+    let k1 = rot_y_pt(gota.math.vec3(-hx, y0, -hz), cx, 0.0, cz, yaw)
+    let k2 = rot_y_pt(gota.math.vec3(-hx, y1, -hz), cx, 0.0, cz, yaw)
+    let k3 = rot_y_pt(gota.math.vec3(hx, y1, -hz), cx, 0.0, cz, yaw)
+    push_quad(mut tris, f0, f1, f2, f3, surface_id)
+    push_quad(mut tris, k0, k1, k2, k3, surface_id)
+    push_quad(mut tris, f1, k0, k3, f2, surface_id)
+    push_quad(mut tris, k1, f0, f3, k2, surface_id)
+    push_quad(mut tris, f3, f2, k3, k2, surface_id)
+}
+
+priv fn add_velodrome_tris(mut tris: Vec<gota.physics.Tri>) {
+    let fw = VELODROME_HALF_W + 4.0
+    let fl = VELODROME_HALF_L + 4.0
+    push_quad(
+        mut tris,
+        gota.math.vec3(-fw, 0.0, fl),
+        gota.math.vec3(fw, 0.0, fl),
+        gota.math.vec3(fw, 0.0, -fl),
+        gota.math.vec3(-fw, 0.0, -fl),
+        1,
+    )
+
+    add_halfpipe_strip(mut tris, 0.0, 0.0, -22.0, 14.0, 0.0)
+    add_halfpipe_strip(mut tris, 0.0, 0.0, 22.0, 14.0, gota.math.PI)
+    add_halfpipe_strip(mut tris, -16.0, 0.0, 0.0, 20.0, std.f32.HALF_PI)
+    add_halfpipe_strip(mut tris, 16.0, 0.0, 0.0, 20.0, -std.f32.HALF_PI)
+
+    add_halfpipe_strip(mut tris, -15.4, 0.0, -21.4, 3.2, 0.7853982)
+    add_halfpipe_strip(mut tris, 15.4, 0.0, -21.4, 3.2, -0.7853982)
+    add_halfpipe_strip(mut tris, -15.4, 0.0, 21.4, 3.2, 2.3561945)
+    add_halfpipe_strip(mut tris, 15.4, 0.0, 21.4, 3.2, -2.3561945)
+
+    for i in 0u64..4u64 {
+        add_ramp_strip(mut tris, VELODROME_RAMPS[i])
+    }
+
+    for i in 0u64..6u64 {
+        let p = VELODROME_PYLONS[i]
+        add_box_collider(mut tris, p.x, p.z, p.half_w, p.half_w, 0.0, p.height, p.yaw, 4)
+    }
+
+    let bw: f32 = 17.5
+    let bl: f32 = 23.5
+    let bh: f32 = VELODROME_SKY_H
+    push_quad(mut tris, gota.math.vec3(-bw, 3.5, -bl), gota.math.vec3(bw, 3.5, -bl), gota.math.vec3(bw, bh, -bl), gota.math.vec3(-bw, bh, -bl), 5)
+    push_quad(mut tris, gota.math.vec3(bw, 3.5, bl), gota.math.vec3(-bw, 3.5, bl), gota.math.vec3(-bw, bh, bl), gota.math.vec3(bw, bh, bl), 5)
+    push_quad(mut tris, gota.math.vec3(-bw, 3.5, bl), gota.math.vec3(-bw, 3.5, -bl), gota.math.vec3(-bw, bh, -bl), gota.math.vec3(-bw, bh, bl), 5)
+    push_quad(mut tris, gota.math.vec3(bw, 3.5, -bl), gota.math.vec3(bw, 3.5, bl), gota.math.vec3(bw, bh, bl), gota.math.vec3(bw, bh, -bl), 5)
+}
+
+priv fn add_spire_pit_tris(mut tris: Vec<gota.physics.Tri>) {
+    let f = SPIRE_HALF_S + 4.0
+    push_quad(
+        mut tris,
+        gota.math.vec3(-f, 0.0, f),
+        gota.math.vec3(f, 0.0, f),
+        gota.math.vec3(f, 0.0, -f),
+        gota.math.vec3(-f, 0.0, -f),
+        1,
+    )
+
+    add_halfpipe_strip(mut tris, 0.0, 0.0, -12.0, 10.0, 0.0)
+    add_halfpipe_strip(mut tris, 0.0, 0.0, 12.0, 10.0, gota.math.PI)
+    add_halfpipe_strip(mut tris, -12.0, 0.0, 0.0, 10.0, std.f32.HALF_PI)
+    add_halfpipe_strip(mut tris, 12.0, 0.0, 0.0, 10.0, -std.f32.HALF_PI)
+
+    let deck_xs = [-10.0f32, 10.0f32, -10.0f32, 10.0f32]
+    let deck_zs = [-10.0f32, -10.0f32, 10.0f32, 10.0f32]
+    for i in 0u64..4u64 {
+        add_box_collider(mut tris, deck_xs[i], deck_zs[i], 2.2, 2.2, 0.0, 3.50, 0.0, 2)
+    }
+
+    for i in 0u64..4u64 {
+        let p = SPIRE_PYLONS[i]
+        add_box_collider(mut tris, p.x, p.z, p.half_w, p.half_w, 0.0, p.height, p.yaw, 4)
+    }
+
+    let b: f32 = 13.6
+    let bh: f32 = SPIRE_SKY_H
+    push_quad(mut tris, gota.math.vec3(-b, 3.5, -b), gota.math.vec3(b, 3.5, -b), gota.math.vec3(b, bh, -b), gota.math.vec3(-b, bh, -b), 5)
+    push_quad(mut tris, gota.math.vec3(b, 3.5, b), gota.math.vec3(-b, 3.5, b), gota.math.vec3(-b, bh, b), gota.math.vec3(b, bh, b), 5)
+    push_quad(mut tris, gota.math.vec3(-b, 3.5, b), gota.math.vec3(-b, 3.5, -b), gota.math.vec3(-b, bh, -b), gota.math.vec3(-b, bh, b), 5)
+    push_quad(mut tris, gota.math.vec3(b, 3.5, -b), gota.math.vec3(b, 3.5, b), gota.math.vec3(b, bh, b), gota.math.vec3(b, bh, -b), 5)
+}
+
+priv fn add_ring_tier(
+    mut tris: Vec<gota.physics.Tri>,
+    r_in: f32,
+    r_out: f32,
+    y_bot: f32,
+    y_top: f32,
+    segs: u32,
+) {
+    let step = gota.math.TAU / segs.to_f32()
+    for i in 0u32..segs {
+        let a0 = i.to_f32() * step
+        let a1 = (i + 1).to_f32() * step
+        let c0 = gota.math.cosf(a0)
+        let s0 = gota.math.sinf(a0)
+        let c1 = gota.math.cosf(a1)
+        let s1 = gota.math.sinf(a1)
+
+        let ti0 = gota.math.vec3(c0 * r_in, y_top, s0 * r_in)
+        let ti1 = gota.math.vec3(c1 * r_in, y_top, s1 * r_in)
+        let to0 = gota.math.vec3(c0 * r_out, y_top, s0 * r_out)
+        let to1 = gota.math.vec3(c1 * r_out, y_top, s1 * r_out)
+        push_quad(mut tris, ti0, ti1, to1, to0, 1)
+
+        let bi0 = gota.math.vec3(c0 * r_in, y_bot, s0 * r_in)
+        let bi1 = gota.math.vec3(c1 * r_in, y_bot, s1 * r_in)
+        push_quad(mut tris, bi0, bi1, ti1, ti0, 2)
+    }
+}
+
+priv fn add_amphi_ring_tris(mut tris: Vec<gota.physics.Tri>) {
+    let f: f32 = 14.0
+    push_quad(
+        mut tris,
+        gota.math.vec3(-f, 0.0, f),
+        gota.math.vec3(f, 0.0, f),
+        gota.math.vec3(f, 0.0, -f),
+        gota.math.vec3(-f, 0.0, -f),
+        1,
+    )
+
+    add_ring_tier(mut tris, 10.8, 14.2, 0.0, 1.15, AMPHI_TIER1_SEGS)
+    add_ring_tier(mut tris, 14.0, 17.8, 1.15, 2.30, AMPHI_TIER2_SEGS)
+
+    let step = gota.math.TAU / AMPHI_TIER2_SEGS.to_f32()
+    for i in 0u32..AMPHI_TIER2_SEGS {
+        let ang = (i.to_f32() + 0.5) * step
+        let r_hp: f32 = 19.2
+        let cx = gota.math.sinf(ang) * r_hp
+        let cz = -gota.math.cosf(ang) * r_hp
+        add_halfpipe_strip(mut tris, cx, 2.30, cz, 4.1, -ang)
+    }
+
+    for i in 0u64..4u64 {
+        add_ramp_strip(mut tris, AMPHI_RAMPS[i])
+    }
+
+    for i in 0u64..4u64 {
+        let p = AMPHI_PYLONS[i]
+        add_box_collider(mut tris, p.x, p.z, p.half_w, p.half_w, 0.0, p.height, p.yaw, 4)
+    }
+
+    let r_sky: f32 = AMPHI_OUTER_R
+    for i in 0u32..AMPHI_TIER2_SEGS {
+        let a0 = i.to_f32() * step
+        let a1 = (i + 1).to_f32() * step
+        let p0 = gota.math.vec3(gota.math.cosf(a0) * r_sky, 5.8, gota.math.sinf(a0) * r_sky)
+        let p1 = gota.math.vec3(gota.math.cosf(a1) * r_sky, 5.8, gota.math.sinf(a1) * r_sky)
+        let p2 = gota.math.vec3(gota.math.cosf(a1) * r_sky, AMPHI_SKY_H, gota.math.sinf(a1) * r_sky)
+        let p3 = gota.math.vec3(gota.math.cosf(a0) * r_sky, AMPHI_SKY_H, gota.math.sinf(a0) * r_sky)
+        push_quad(mut tris, p0, p1, p2, p3, 5)
+    }
+}
+
+pub fn build_arena_bvh(
+    arena: u32,
+    mut nodes_out: [gota.physics.BvhNode],
+    mut tris_out: [gota.physics.Tri],
+) -> gota.physics.BvhExportResult {
+    let tris = Vec.with_capacity<gota.physics.Tri>(640)
+    if arena == ARENA_SPIRE_PIT {
+        add_spire_pit_tris(mut tris)
+    } else if arena == ARENA_AMPHI_RING {
+        add_amphi_ring_tris(mut tris)
+    } else {
+        add_velodrome_tris(mut tris)
+    }
+    let bvh = gota.physics.Bvh.build(tris.view_of())
+    bvh.export_into_checked(mut nodes_out, mut tris_out)
+}

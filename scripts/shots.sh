@@ -33,7 +33,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 timeout 30 agent-browser --session "$AB_SESSION" --args --use-angle=vulkan,--enable-features=Vulkan,--ignore-gpu-blocklist,--enable-gpu set viewport 1280 720 >/dev/null
-tab open "${BASE_URL}/?shot=gameplay" >/dev/null
+tab open "${BASE_URL}/?shot=velodrome" >/dev/null
 
 i=0
 while [ "$i" -lt 80 ]; do
@@ -58,9 +58,11 @@ capture_shot() {
   echo "shot=${shot_name} file=${out_file} problem=${prob_txt} gl_err=${gl_err} assets=${assets} textures=${texs}"
 }
 
-capture_shot "gameplay" "build/gate2-gameplay.png"
-capture_shot "midair-gib" "build/gate2-midair-gib.png"
-capture_shot "arena-select" "build/gate2-arena-select.png"
-capture_shot "telemetry-slip" "build/gate2-telemetry-slip.png"
+capture_shot "velodrome" "build/gate3-velodrome.png"
+capture_shot "spire-pit" "build/gate3-spire-pit.png"
+capture_shot "amphi-ring" "build/gate3-amphi-ring.png"
+capture_shot "midair-gib" "build/gate3-midair-gib.png"
+capture_shot "arena-select" "build/gate3-arena-select.png"
+capture_shot "telemetry-slip" "build/gate3-telemetry-slip.png"
 echo "errors:"
 tab errors

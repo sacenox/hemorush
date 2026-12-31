@@ -34,11 +34,11 @@ pub struct BotCommand {
 
 pub fn bot_skill_params(skill: u32) -> (f32, f32, f32, f32) {
     if skill == SKILL_ROOKIE {
-        (0.145, 0.36, 4.8, 7.5)
+        (0.165, 0.44, 6.2, 6.8)
     } else if skill == SKILL_ACE {
-        (0.028, 0.06, 2.1, 16.0)
+        (0.022, 0.05, 1.7, 17.5)
     } else {
-        (0.068, 0.16, 3.1, 11.5)
+        (0.068, 0.16, 3.0, 11.8)
     }
 }
 
@@ -86,10 +86,36 @@ pub fn angle_lerp(a: f32, b: f32, alpha: f32) -> f32 {
     a + diff * gota.math.clampf(alpha, 0.0, 1.0)
 }
 
+pub fn select_bot_target(
+    self_id: u32,
+    pilots: [Pilot; 4],
+    pilot_count: u32,
+) -> i32 {
+    let me = pilots[self_id.to_u64()]
+    let best_id: i32 = -1
+    let best_score: f32 = -1.0e9
+    let n = if pilot_count > 4 { 4u32 } else { pilot_count }
+    for j in 0u32..n {
+        if j == self_id { continue }
+        let cand = pilots[j.to_u64()]
+        if !cand.alive { continue }
+        let dist = cand.body.pos.sub(me.body.pos).len()
+        let air_bonus: f32 = if cand.body.grounded == 0 { 9.0 + cand.body.pos.y * 0.6 } else { 0.0 }
+        let score = air_bonus - dist
+        if score > best_score {
+            best_score = score
+            best_id = j.to_i32()
+        }
+    }
+    best_id
+}
+
 pub fn step_bot_ai(
     mut brain: BotBrain,
-    bot: Pilot,
-    target: Pilot,
+    self_id: u32,
+    pilots: [Pilot; 4],
+    pilot_count: u32,
+    arena: u32,
     vials: [VialDrop; 16],
     nodes: [gota.physics.BvhNode],
     tris: [gota.physics.Tri],
@@ -98,19 +124,21 @@ pub fn step_bot_ai(
     mut rng: u32,
     dt: f32,
 ) -> BotCommand {
+    let bot = pilots[self_id.to_u64()]
     let (jitter_rad, react_window, rj_interval, turn_rate) = bot_skill_params(skill)
+    let (bx_lim, bz_lim) = arena_bounds_xz(arena)
 
     brain.strafe_timer -= dt
     if brain.strafe_timer <= 0.0 {
         brain.strafe_dir = -brain.strafe_dir
-        brain.strafe_timer = 0.85 + next_rng_f32(mut rng) * 1.45
+        brain.strafe_timer = 0.80 + next_rng_f32(mut rng) * 1.40
     }
 
     brain.jitter_timer -= dt
     if brain.jitter_timer <= 0.0 {
         brain.aim_jitter_yaw = next_rng_signed(mut rng) * jitter_rad
         brain.aim_jitter_pitch = next_rng_signed(mut rng) * jitter_rad * 0.7
-        brain.jitter_timer = 0.18 + next_rng_f32(mut rng) * 0.25
+        brain.jitter_timer = 0.16 + next_rng_f32(mut rng) * 0.24
     }
 
     brain.rj_timer -= dt
@@ -118,6 +146,20 @@ pub fn step_bot_ai(
         brain.reaction_timer = gota.math.maxf(0.0, brain.reaction_timer - dt)
     }
 
+    let tgt_idx = select_bot_target(self_id, pilots, pilot_count)
+    if tgt_idx < 0 {
+        let to_center = gota.math.vec3(-bot.body.pos.x, 0.0, -bot.body.pos.z).normalize_or(gota.math.vec3(0.0, 0.0, -1.0))
+        let (wy, _) = dir_to_yaw_pitch(to_center)
+        return BotCommand {
+            wish_dir: to_center
+            jump: false
+            fire: false
+            desired_yaw: angle_lerp(bot.yaw, wy, turn_rate * dt)
+            desired_pitch: gota.math.lerpf(bot.pitch, 0.0, turn_rate * dt)
+        }
+    }
+
+    let target = pilots[tgt_idx.to_u64()]
     let bot_eye = bot.eye()
     let to_target = target.body.pos.sub(bot.body.pos)
     let horiz = gota.math.vec3(to_target.x, 0.0, to_target.z)
@@ -142,55 +184,44 @@ pub fn step_bot_ai(
     let wish = if chase_vial {
         vial_dir
     } else {
-        let radial: f32 = if horiz_dist > 15.0 { 0.85 } else if horiz_dist < 6.5 { -0.75 } else { 0.1 }
+        let radial: f32 = if horiz_dist > 14.0 { 0.85 } else if horiz_dist < 5.5 { -0.75 } else { 0.1 }
         let raw = fwd_to_t.scale(radial).add(right_to_t.scale(brain.strafe_dir * 0.90))
-        if gota.math.absf(bot.body.pos.x) > 12.2 {
-            raw.x -= bot.body.pos.x * 0.14
+        if gota.math.absf(bot.body.pos.x) > bx_lim - 1.2 {
+            raw.x -= bot.body.pos.x * 0.18
         }
-        if gota.math.absf(bot.body.pos.z) > 17.8 {
-            raw.z -= bot.body.pos.z * 0.14
+        if gota.math.absf(bot.body.pos.z) > bz_lim - 1.2 {
+            raw.z -= bot.body.pos.z * 0.18
         }
         raw.normalize_or(right_to_t)
     }
 
     let do_rj = false
     let jump = false
-    if bot.body.grounded != 0 && bot.fire_cooldown <= 0.0 && brain.rj_timer <= 0.0 && target.alive {
-        let target_above = target.body.pos.y > bot.body.pos.y + 2.6
-        if target_above || horiz_dist > 14.0 || next_rng_f32(mut rng) < 0.25 {
+    if bot.body.grounded != 0 && bot.fire_cooldown <= 0.0 && brain.rj_timer <= 0.0 {
+        let target_above = target.body.pos.y > bot.body.pos.y + 2.4
+        let rj_chance: f32 = if skill == SKILL_ACE { 0.55 } else if skill == SKILL_PRO { 0.28 } else { 0.10 }
+        if target_above || horiz_dist > 13.5 || next_rng_f32(mut rng) < rj_chance {
             do_rj = true
             jump = true
-            brain.rj_timer = rj_interval + next_rng_f32(mut rng) * 1.4
+            brain.rj_timer = rj_interval + next_rng_f32(mut rng) * 1.2
         } else {
-            brain.rj_timer = 0.8
-        }
-    }
-
-    if !target.alive {
-        let (wy, _) = dir_to_yaw_pitch(wish)
-        return BotCommand {
-            wish_dir: wish
-            jump: false
-            fire: false
-            desired_yaw: angle_lerp(bot.yaw, wy, turn_rate * dt)
-            desired_pitch: gota.math.lerpf(bot.pitch, 0.0, turn_rate * dt)
+            brain.rj_timer = 0.75
         }
     }
 
     if do_rj {
-        let back_yaw = bot.yaw
         return BotCommand {
             wish_dir: wish
             jump: true
             fire: true
-            desired_yaw: back_yaw
+            desired_yaw: bot.yaw
             desired_pitch: -1.38
         }
     }
 
     let target_feet = target.feet()
     let target_h_u = meters_to_units(
-        gota.physics.ground_trace_height_slices(nodes, tris, target_feet, 40.0),
+        gota.physics.ground_trace_height_slices(nodes, tris, target_feet, 44.0),
     )
     let is_airborne = target_h_u >= min_height_u && target_h_u >= HARD_FLOOR_CUTOFF_U
 
@@ -203,7 +234,7 @@ pub fn step_bot_ai(
             gota.physics.DEFAULT_QW_CAPSULE_CONFIG.gravity,
         )
     } else {
-        gota.math.vec3(target_feet.x, target_feet.y - 0.15, target_feet.z)
+        gota.math.vec3(target_feet.x, target_feet.y - 0.18, target_feet.z)
     }
 
     let aim_vec = aim_point.sub(bot_eye)
@@ -215,11 +246,11 @@ pub fn step_bot_ai(
     let next_pitch = gota.math.lerpf(bot.pitch, goal_pitch, gota.math.clampf(turn_rate * dt, 0.0, 1.0))
 
     let want_fire = false
-    if bot.fire_cooldown <= 0.0 && brain.reaction_timer <= 0.0 && aim_dist < 42.0 {
+    if bot.fire_cooldown <= 0.0 && brain.reaction_timer <= 0.0 && aim_dist < 44.0 {
         let yaw_err = gota.math.absf(angle_lerp(next_yaw, goal_yaw, 1.0) - next_yaw)
         let pitch_err = gota.math.absf(goal_pitch - next_pitch)
-        let near_apex = !is_airborne || target.body.vel.y < 4.5 || skill == SKILL_ACE
-        if yaw_err < 0.22 && pitch_err < 0.22 && near_apex {
+        let near_apex = !is_airborne || target.body.vel.y < 5.0 || skill == SKILL_ACE
+        if yaw_err < 0.24 && pitch_err < 0.24 && near_apex {
             let blocked = false
             if gota.physics.bvh_raycast_slices(nodes, tris, bot_eye, aim_vec, aim_dist - 0.6) is .Some(_) {
                 blocked = true
