@@ -798,3 +798,45 @@ test "sprinter 13 bone fk rig evaluates finite matrices across anim states" {
         }
     }
 }
+
+test "menu settings and telemetry layouts preserve strict rails symmetry and hitboxes" {
+    let dims = [(1280.0f32, 720.0f32, 1.0f32), (1920.0f32, 1080.0f32, 1.5f32), (2560.0f32, 1440.0f32, 2.0f32), (3840.0f32, 2160.0f32, 3.0f32)]
+    for i in 0u64..4u64 {
+        let (wf, hf, exp_sc) = dims[i]
+        let ml = compute_menu_layout(wf, hf)
+        assert(gota.math.absf(ml.sc - exp_sc) < 0.001)
+        assert(gota.math.absf(ml.p1_x - ml.x0) < 0.01)
+        assert(gota.math.absf((ml.p3_x + ml.p3_w) - ml.right_rail) < 0.01)
+        assert(gota.math.absf((ml.p2_x - (ml.p1_x + ml.p1_w)) - ml.card_gap) < 0.01)
+        assert(gota.math.absf((ml.p3_x - (ml.p2_x + ml.p2_w)) - ml.card_gap) < 0.01)
+        assert(gota.math.absf((ml.set_y + ml.set_h * 0.5) - ml.header_cy) < 0.01)
+        assert(gota.math.absf((ml.cta_x + ml.cta_w * 0.5) - wf * 0.5) < 0.01)
+
+        let sp = compute_settings_panel_layout(wf, hf, false)
+        assert(gota.math.absf((sp.rail_l + sp.foot_bw * 2.0 + sp.foot_gap) - sp.rail_r) < 0.01)
+        assert(gota.math.absf((sp.cy + sp.ch - (sp.foot_y + sp.foot_h)) - sp.pad) < 0.01)
+        assert(gota.math.absf(sp.val_rx - sp.rail_r) < 0.01)
+
+        let pp = compute_settings_panel_layout(wf, hf, true)
+        assert(gota.math.absf((pp.rail_l + pp.foot_bw * 3.0 + pp.foot_gap * 2.0) - pp.rail_r) < 0.01)
+        assert(gota.math.absf((pp.cy + pp.ch - (pp.foot_y + pp.foot_h)) - pp.pad) < 0.01)
+
+        let tl = compute_telemetry_layout(wf, hf, true)
+        assert(gota.math.absf((tl.rail_l + tl.btn_w * 2.0 + tl.btn_gap) - tl.rail_r) < 0.01)
+        assert(gota.math.absf((tl.cy + tl.ch - (tl.btn_y + tl.btn_h)) - tl.pad) < 0.01)
+    }
+
+    let s = make_test_state()
+    let ml = compute_menu_layout(1280.0, 720.0)
+    input_pointer(mut s, 2, ml.p1_pill_x0 + ml.p1_pill_step + ml.p1_pill_w * 0.5, ml.bar_pill_y + ml.bar_pill_h * 0.5, 0, 0.0)
+    assert(s.game_mode == GAME_FFA)
+    input_pointer(mut s, 2, ml.sk_x0 + 2.0 * ml.sk_step + ml.sk_pill_w * 0.5, ml.bar_pill_y + ml.bar_pill_h * 0.5, 0, 0.0)
+    assert(s.bot_skill == SKILL_ACE)
+    input_pointer(mut s, 2, ml.mh_x0 + ml.mh_step + ml.mh_pill_w * 0.5, ml.bar_pill_y + ml.bar_pill_h * 0.5, 0, 0.0)
+    assert(s.min_height_idx == MINH_SILVER)
+
+    s.mode = MODE_POSTMATCH
+    let tl = compute_telemetry_layout(1280.0, 720.0, true)
+    input_pointer(mut s, 2, tl.rail_r - tl.btn_w * 0.5, tl.btn_y + tl.btn_h * 0.5, 0, 0.0)
+    assert(s.mode == MODE_MENU)
+}

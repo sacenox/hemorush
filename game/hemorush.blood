@@ -1199,30 +1199,27 @@ priv fn State.handle_settings_click(mut s: State, px: f32, py: f32, is_pause: bo
             return
         }
         if py >= pl.foot_y && py <= pl.foot_y + pl.foot_h {
-            let gap = 12.0 * sc
-            let bw = (pl.cw - 56.0 * sc - gap * 2.0) / 3.0
-            let b0 = pl.cx + 28.0 * sc
-            let b1 = b0 + bw + gap
-            let b2 = b1 + bw + gap
-            if px >= b0 && px <= b0 + bw {
+            let b0 = pl.rail_l
+            let b1 = b0 + pl.foot_bw + pl.foot_gap
+            let b2 = b1 + pl.foot_bw + pl.foot_gap
+            if px >= b0 && px <= b0 + pl.foot_bw {
                 s.start_match()
-            } else if px >= b1 && px <= b1 + bw {
+            } else if px >= b1 && px <= b1 + pl.foot_bw {
                 s.settings.reset_defaults()
                 s.sync_camera_fov()
                 s.play_sfx(SFX_UI_CLICK, 0.75, 0.96, 0.0)
-            } else if px >= b2 && px <= b2 + bw {
+            } else if px >= b2 && px <= b2 + pl.foot_bw {
                 s.mode = MODE_MENU
                 s.active_slider = -1
                 s.play_sfx(SFX_UI_CLICK, 0.75, 0.90, 0.0)
             }
         }
     } else if py >= pl.foot_y && py <= pl.foot_y + pl.foot_h {
-        let bw = 250.0 * sc
-        if px >= pl.cx + 28.0 * sc && px <= pl.cx + 28.0 * sc + bw {
+        if px >= pl.rail_l && px <= pl.rail_l + pl.foot_bw {
             s.settings.reset_defaults()
             s.sync_camera_fov()
             s.play_sfx(SFX_UI_CLICK, 0.75, 0.96, 0.0)
-        } else if px >= pl.cx + pl.cw - 28.0 * sc - bw && px <= pl.cx + pl.cw - 28.0 * sc {
+        } else if px >= pl.rail_r - pl.foot_bw && px <= pl.rail_r {
             s.menu_settings_open = false
             s.active_slider = -1
             s.play_sfx(SFX_UI_CLICK, 0.75, 0.92, 0.0)
@@ -1254,7 +1251,6 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
     let wf = s.width.to_f32()
     let hf = s.height.to_f32()
     let ml = compute_menu_layout(wf, hf)
-    let sc = ml.sc
 
     if px >= ml.set_x && px <= ml.set_x + ml.set_w && py >= ml.set_y && py <= ml.set_y + ml.set_h {
         s.menu_settings_open = true
@@ -1283,31 +1279,27 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
         return
     }
     if py >= ml.bar_y && py <= ml.bar_y + ml.bar_h {
-        if px >= ml.p1_x && px <= ml.p1_x + ml.p1_w * 0.5 {
+        if px >= ml.p1_pill_x0 && px <= ml.p1_pill_x0 + ml.p1_pill_w {
             s.game_mode = GAME_DUEL
             s.play_sfx(SFX_UI_CLICK, 0.72, 1.0, 0.0)
             return
         }
-        if px > ml.p1_x + ml.p1_w * 0.5 && px <= ml.p1_x + ml.p1_w {
+        if px >= ml.p1_pill_x0 + ml.p1_pill_step && px <= ml.p1_pill_x0 + ml.p1_pill_step + ml.p1_pill_w {
             s.game_mode = GAME_FFA
             s.play_sfx(SFX_UI_CLICK, 0.72, 1.12, 0.0)
             return
         }
-        let sk_x0 = ml.p2_x + 70.0 * sc
-        let sk_w = (ml.p2_w - 82.0 * sc) / 3.0
         for i in 0u32..3u32 {
-            let x0 = sk_x0 + i.to_f32() * sk_w
-            if px >= x0 && px <= x0 + sk_w {
+            let x0 = ml.sk_x0 + i.to_f32() * ml.sk_step
+            if px >= x0 && px <= x0 + ml.sk_pill_w {
                 s.bot_skill = i
                 s.play_sfx(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
                 return
             }
         }
-        let mh_x0 = ml.p3_x + 96.0 * sc
-        let mh_w = (ml.p3_w - 108.0 * sc) / 3.0
         for i in 0u32..3u32 {
-            let x0 = mh_x0 + i.to_f32() * mh_w
-            if px >= x0 && px <= x0 + mh_w {
+            let x0 = ml.mh_x0 + i.to_f32() * ml.mh_step
+            if px >= x0 && px <= x0 + ml.mh_pill_w {
                 s.min_height_idx = i
                 s.play_sfx(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
                 return
@@ -1323,19 +1315,12 @@ priv fn State.handle_pause_click(mut s: State, px: f32, py: f32) {
 priv fn State.handle_postmatch_click(mut s: State, px: f32, py: f32) {
     let wf = s.width.to_f32()
     let hf = s.height.to_f32()
-    let sc = hud_scale(wf, hf)
-    let card_w = 590.0 * sc
-    let card_h = 620.0 * sc
-    let cx = wf * 0.5 - card_w * 0.5
-    let cy = hf * 0.5 - card_h * 0.5
-    let btn_y = cy + card_h - 72.0 * sc
-    let btn_h = 48.0 * sc
-    let btn_w = 250.0 * sc
+    let tl = compute_telemetry_layout(wf, hf, s.game_mode == GAME_FFA)
 
-    if py >= btn_y && py <= btn_y + btn_h {
-        if px >= cx + 28.0 * sc && px <= cx + 28.0 * sc + btn_w {
+    if py >= tl.btn_y && py <= tl.btn_y + tl.btn_h {
+        if px >= tl.rail_l && px <= tl.rail_l + tl.btn_w {
             s.start_match()
-        } else if px >= cx + card_w - 28.0 * sc - btn_w && px <= cx + card_w - 28.0 * sc {
+        } else if px >= tl.rail_r - tl.btn_w && px <= tl.rail_r {
             s.mode = MODE_MENU
             s.play_sfx(SFX_UI_CLICK, 0.75, 0.92, 0.0)
         }
