@@ -1,0 +1,46 @@
+{
+  "asset": "sprinter",
+  "chassis": "R1 // SYRINGE SPRINTER",
+  "up_axis": "Y",
+  "forward_axis": "-Z",
+  "standing_height_m": 1.75,
+  "bone_count": 13,
+  "joint_names": ["root", "pelvis", "torso", "head", "arm_l", "forearm_l", "arm_r", "forearm_r", "thigh_l", "blade_l", "thigh_r", "blade_r", "weapon"],
+  "parents": [-1, 0, 1, 2, 2, 4, 2, 6, 1, 8, 1, 10, 7],
+  "rest_heads": [
+    [0.0, 0.0, 0.0],
+    [0.0, 0.90000, 0.0],
+    [0.0, 1.03000, 0.0],
+    [0.0, 1.54500, 0.0],
+    [-0.24500, 1.40000, 0.0],
+    [-0.24500, 1.14000, -0.11500],
+    [0.24500, 1.40000, 0.0],
+    [0.27500, 1.15000, -0.04500],
+    [-0.12000, 0.87500, 0.0],
+    [-0.14000, 0.48000, -0.05500],
+    [0.12000, 0.87500, 0.0],
+    [0.14000, 0.48000, -0.05500],
+    [0.14500, 0.98500, -0.25500]
+  ],
+  "joints": [
+    {"index": 0, "name": "root", "parent": -1, "rest_head": [0.0, 0.0, 0.0]},
+    {"index": 1, "name": "pelvis", "parent": 0, "rest_head": [0.0, 0.90000, 0.0]},
+    {"index": 2, "name": "torso", "parent": 1, "rest_head": [0.0, 1.03000, 0.0]},
+    {"index": 3, "name": "head", "parent": 2, "rest_head": [0.0, 1.54500, 0.0]},
+    {"index": 4, "name": "arm_l", "parent": 2, "rest_head": [-0.24500, 1.40000, 0.0]},
+    {"index": 5, "name": "forearm_l", "parent": 4, "rest_head": [-0.24500, 1.14000, -0.11500]},
+    {"index": 6, "name": "arm_r", "parent": 2, "rest_head": [0.24500, 1.40000, 0.0]},
+    {"index": 7, "name": "forearm_r", "parent": 6, "rest_head": [0.27500, 1.15000, -0.04500]},
+    {"index": 8, "name": "thigh_l", "parent": 1, "rest_head": [-0.12000, 0.87500, 0.0]},
+    {"index": 9, "name": "blade_l", "parent": 8, "rest_head": [-0.14000, 0.48000, -0.05500]},
+    {"index": 10, "name": "thigh_r", "parent": 1, "rest_head": [0.12000, 0.87500, 0.0]},
+    {"index": 11, "name": "blade_r", "parent": 10, "rest_head": [0.14000, 0.48000, -0.05500]},
+    {"index": 12, "name": "weapon", "parent": 7, "rest_head": [0.14500, 0.98500, -0.25500]}
+  ],
+  "animations": [
+    {"name": "idle", "duration": 2.00000, "frames": 48, "fps": 24, "loop": true},
+    {"name": "run", "duration": 0.83333, "frames": 20, "fps": 24, "loop": true},
+    {"name": "air_jump", "duration": 1.00000, "frames": 24, "fps": 24, "loop": true},
+    {"name": "shoot", "duration": 0.66667, "frames": 16, "fps": 24, "loop": false}
+  ]
+}

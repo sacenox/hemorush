@@ -1,0 +1,114 @@
+use baku;
+
+pub fn build_vial_pack(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let tarmac = mat_tarmac(s, "VialTarmac")?
+    let ceramic = mat_ceramic(s, "VialCeramic", [])?
+    let gun = mat_gunmetal(s, "VialGunmetal")?
+    let crimson = mat_crimson_shell(s, "VialCrimson")?
+    let plasma = mat_blood_plasma(s, "VialBloodCore", 2.8)?
+    let glass_m = mat_glass_shell(s, "VialGlassMat")?
+
+    let root = lathe_z(s, "VialCapBot", [
+        0.002, 0.000,
+        0.094, 0.000,
+        0.106, 0.010,
+        0.108, 0.032,
+        0.102, 0.042,
+        0.106, 0.054,
+        0.104, 0.078,
+        0.094, 0.084,
+        0.002, 0.084,
+    ], 24u64, 0.0f32, 34.0f32, tarmac.mat, 0u32)?
+    let parts: Vec<baku.Obj> = []
+
+    let bot_ring = lathe_z(s, "VialBotRing", [
+        0.104, 0.058,
+        0.111, 0.062,
+        0.111, 0.076,
+        0.104, 0.080,
+    ], 24u64, 0.0f32, 28.0f32, ceramic.mat, 0u32)?
+    parts.push(bot_ring)
+
+    let cap_top = lathe_z(s, "VialCapTop", [
+        0.002, 0.432,
+        0.095, 0.432,
+        0.106, 0.440,
+        0.109, 0.466,
+        0.104, 0.486,
+        0.090, 0.496,
+        0.056, 0.502,
+        0.044, 0.516,
+        0.034, 0.520,
+        0.002, 0.520,
+    ], 24u64, 0.0f32, 34.0f32, tarmac.mat, 0u32)?
+    parts.push(cap_top)
+
+    let top_collar = lathe_z(s, "VialTopCollar", [
+        0.104, 0.444,
+        0.112, 0.448,
+        0.112, 0.464,
+        0.104, 0.468,
+    ], 24u64, 0.0f32, 28.0f32, crimson.mat, 0u32)?
+    parts.push(top_collar)
+
+    let top_valve = lathe_z(s, "VialValve", [
+        0.050, 0.496,
+        0.052, 0.512,
+        0.038, 0.519,
+        0.002, 0.519,
+    ], 16u64, 0.0f32, 30.0f32, gun.mat, 0u32)?
+    parts.push(top_valve)
+
+    let blood = lathe_z(s, "VialBloodFluid", [
+        0.002, 0.084,
+        0.083, 0.084,
+        0.086, 0.096,
+        0.086, 0.376,
+        0.081, 0.390,
+        0.062, 0.396,
+        0.002, 0.393,
+    ], 24u64, 0.0f32, 42.0f32, plasma.mat, 0u32)?
+    parts.push(blood)
+
+    let core_rod = make_cyl_z(s, "VialCoreRod", 0.016, 0.348, 12u32, 0.0, 0.0, 0.258, gun.mat, 0u32)?
+    parts.push(core_rod)
+
+    let strap_zs: [f32; 2] = [0.188f32, 0.336f32]
+    for i in 0u64..2u64 {
+        let sz = strap_zs[i]
+        let strap = hollow_tube_z(s, "HarnessStrap_${i}", 0.114, 0.100, sz - 0.016, sz + 0.016, 24u64, 30.0f32, tarmac.mat, 0u32)?
+        parts.push(strap)
+        let buckle = make_box(s, "Buckle_${i}", 0.044, 0.022, 0.038, 0.0, 0.112, sz, 0.003, ceramic.mat, 0u32)?
+        parts.push(buckle)
+    }
+
+    let spine_bar = make_box(s, "HarnessSpine", 0.044, 0.030, 0.365, 0.0, -0.108, 0.258, 0.005, tarmac.mat, 0u32)?
+    parts.push(spine_bar)
+
+    let pack_box = make_box(s, "RegulatorPack", 0.102, 0.068, 0.215, 0.088, -0.072, 0.255, 0.008, tarmac.mat, 0u32)?
+    let _ = pack_box.rot(0.0, 0.0, -0.45)?
+    parts.push(pack_box)
+
+    let pack_plate = make_box(s, "RegulatorPlate", 0.086, 0.016, 0.178, 0.114, -0.094, 0.255, 0.004, ceramic.mat, 0u32)?
+    let _ = pack_plate.rot(0.0, 0.0, -0.45)?
+    parts.push(pack_plate)
+
+    let pack_led = make_box(s, "RegulatorLed", 0.016, 0.012, 0.105, 0.128, -0.090, 0.262, 0.002, plasma.mat, 0u32)?
+    let _ = pack_led.rot(0.0, 0.0, -0.45)?
+    parts.push(pack_led)
+
+    let strut_angles: [f32; 2] = [2.20f32, -2.20f32]
+    for i in 0u64..2u64 {
+        let a = strut_angles[i]
+        let sx = std.f32.cos(a) * 0.105f32
+        let sy = std.f32.sin(a) * 0.105f32
+        let strut = make_cyl_z(s, "GuardStrut_${i}", 0.009, 0.360, 10u32, sx, sy, 0.258, gun.mat, 0u32)?
+        parts.push(strut)
+    }
+
+    let body = join_parts(root, parts)?
+    let glass = hollow_tube_z(s, "VialGlass", 0.099, 0.091, 0.080, 0.436, 28u64, 42.0f32, glass_m, 0u32)?
+
+    let mats: Vec<RichMat> = [tarmac, ceramic, gun, crimson, plasma]
+    finish_actor_piece(s, body, .Some(glass), mats, "vial-pack")?
+}

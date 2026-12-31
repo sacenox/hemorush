@@ -1,0 +1,933 @@
+use baku;
+
+pub struct JointDef {
+    pub name: str
+    pub parent: i32
+    pub head: [f32; 3]
+}
+
+pub fn sprinter_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.900, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 1.030, 0.000] },
+        JointDef { name: "head", parent: 2, head: [0.000, 1.545, 0.000] },
+        JointDef { name: "arm_l", parent: 2, head: [-0.245, 1.400, 0.000] },
+        JointDef { name: "forearm_l", parent: 4, head: [-0.245, 1.140, -0.115] },
+        JointDef { name: "arm_r", parent: 2, head: [0.245, 1.400, 0.000] },
+        JointDef { name: "forearm_r", parent: 6, head: [0.275, 1.150, -0.045] },
+        JointDef { name: "thigh_l", parent: 1, head: [-0.120, 0.875, 0.000] },
+        JointDef { name: "blade_l", parent: 8, head: [-0.140, 0.480, -0.055] },
+        JointDef { name: "thigh_r", parent: 1, head: [0.120, 0.875, 0.000] },
+        JointDef { name: "blade_r", parent: 10, head: [0.140, 0.480, -0.055] },
+        JointDef { name: "weapon", parent: 7, head: [0.145, 0.985, -0.255] },
+    ]
+}
+
+fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ]
+}
+
+fn quat_norm(q: [f32; 4]) -> [f32; 4] {
+    let l = std.f32.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+    if l > 1e-7f32 { [q[0] / l, q[1] / l, q[2] / l, q[3] / l] } else { [0.0, 0.0, 0.0, 1.0] }
+}
+
+fn quat_euler_yxz(rx: f32, ry: f32, rz: f32) -> [f32; 4] {
+    let hx = rx * 0.5f32
+    let hy = ry * 0.5f32
+    let hz = rz * 0.5f32
+    let qx: [f32; 4] = [std.f32.sin(hx), 0.0, 0.0, std.f32.cos(hx)]
+    let qy: [f32; 4] = [0.0, std.f32.sin(hy), 0.0, std.f32.cos(hy)]
+    let qz: [f32; 4] = [0.0, 0.0, std.f32.sin(hz), std.f32.cos(hz)]
+    quat_norm(quat_mul(quat_mul(qy, qx), qz))
+}
+
+struct PoseFrame {
+    pub pelvis_delta: [f32; 3]
+    pub rots: Vec<[f32; 4]>
+}
+
+fn eval_idle_pose(t_norm: f32) -> PoseFrame {
+    let ph = t_norm * tau()
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(-0.025 + 0.015 * s1, 0.025 * c1, 0.0),
+        quat_euler_yxz(-0.030 - 0.022 * s1, -0.020 * c1, 0.0),
+        quat_euler_yxz(0.020 + 0.020 * s1, 0.075 * s1, 0.015 * c1),
+        quat_euler_yxz(0.045 * s1, 0.0, 0.020 * c1),
+        quat_euler_yxz(0.035 * c1, 0.0, 0.0),
+        quat_euler_yxz(-0.045 * s1, 0.0, -0.020 * c1),
+        quat_euler_yxz(0.030 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.030 - 0.020 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.045 + 0.030 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.030 - 0.020 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.045 + 0.030 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.022 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { pelvis_delta: [0.0, 0.014 * s1, 0.0], rots }
+}
+
+fn eval_run_pose(t_norm: f32) -> PoseFrame {
+    let ph = t_norm * tau()
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let c2 = std.f32.cos(ph * 2.0f32)
+    let tl = 0.62 * s1 + 0.14
+    let bl = -max_f(0.06, 0.42 - 0.40 * c1 - 0.18 * s1)
+    let tr = -0.62 * s1 + 0.14
+    let br = -max_f(0.06, 0.42 + 0.40 * c1 + 0.18 * s1)
+    let bob = -0.040 + 0.048 * (0.5f32 + 0.5f32 * c2)
+    let sway = 0.024 * s1
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(-0.14, 0.12 * s1, -0.04 * s1),
+        quat_euler_yxz(-0.10 - 0.04 * c2, -0.15 * s1, 0.03 * s1),
+        quat_euler_yxz(0.18, 0.05 * s1, 0.0),
+        quat_euler_yxz(-0.18 * s1, 0.0, 0.04),
+        quat_euler_yxz(0.12 + 0.10 * c1, 0.0, 0.0),
+        quat_euler_yxz(0.14 * s1, 0.0, -0.04),
+        quat_euler_yxz(0.10 - 0.08 * c1, 0.0, 0.0),
+        quat_euler_yxz(tl, 0.0, 0.0),
+        quat_euler_yxz(bl, 0.0, 0.0),
+        quat_euler_yxz(tr, 0.0, 0.0),
+        quat_euler_yxz(br, 0.0, 0.0),
+        quat_euler_yxz(0.06 + 0.04 * c2, 0.06 * s1, 0.0),
+    ]
+    PoseFrame { pelvis_delta: [sway, bob, -0.035], rots }
+}
+
+fn eval_air_jump_pose(t_norm: f32) -> PoseFrame {
+    let ph = t_norm * tau()
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(-0.16 + 0.04 * s1, -0.12, 0.06 * c1),
+        quat_euler_yxz(-0.10 - 0.03 * s1, 0.16, -0.04 * c1),
+        quat_euler_yxz(0.16, -0.10, 0.0),
+        quat_euler_yxz(0.12 + 0.05 * s1, 0.0, 0.08),
+        quat_euler_yxz(0.10, 0.0, 0.0),
+        quat_euler_yxz(0.16 - 0.05 * s1, 0.0, -0.06),
+        quat_euler_yxz(0.12, 0.0, 0.0),
+        quat_euler_yxz(0.86 + 0.08 * s1, 0.0, -0.08),
+        quat_euler_yxz(-0.98 - 0.10 * c1, 0.0, 0.0),
+        quat_euler_yxz(0.42 - 0.08 * s1, 0.0, 0.08),
+        quat_euler_yxz(-0.56 + 0.08 * c1, 0.0, 0.0),
+        quat_euler_yxz(-0.22 + 0.04 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { pelvis_delta: [0.0, 0.145 + 0.025 * s1, 0.0], rots }
+}
+
+fn eval_shoot_pose(t_norm: f32) -> PoseFrame {
+    let kick = smoothstep(0.00, 0.14, t_norm) * (1.0 - smoothstep(0.18, 0.85, t_norm))
+    let settle = smoothstep(0.45, 0.72, t_norm) * (1.0 - smoothstep(0.72, 1.00, t_norm))
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.06 * kick, -0.05 * kick, 0.0),
+        quat_euler_yxz(0.18 * kick - 0.04 * settle, -0.10 * kick, 0.0),
+        quat_euler_yxz(-0.12 * kick, 0.10 * kick, 0.0),
+        quat_euler_yxz(0.24 * kick, 0.0, 0.05 * kick),
+        quat_euler_yxz(0.16 * kick, 0.0, 0.0),
+        quat_euler_yxz(0.32 * kick, 0.0, -0.06 * kick),
+        quat_euler_yxz(0.22 * kick, 0.0, 0.0),
+        quat_euler_yxz(0.08 * kick, 0.0, 0.0),
+        quat_euler_yxz(-0.12 * kick, 0.0, 0.0),
+        quat_euler_yxz(-0.08 * kick, 0.0, 0.0),
+        quat_euler_yxz(-0.08 * kick, 0.0, 0.0),
+        quat_euler_yxz(0.30 * kick - 0.06 * settle, 0.0, 0.0),
+    ]
+    PoseFrame { pelvis_delta: [0.0, -0.022 * kick, 0.065 * kick], rots }
+}
+
+fn eval_clip_pose(clip: str, t_norm: f32) -> PoseFrame {
+    if clip == "run" {
+        eval_run_pose(t_norm)
+    } else if clip == "air_jump" {
+        eval_air_jump_pose(t_norm)
+    } else if clip == "shoot" {
+        eval_shoot_pose(t_norm)
+    } else {
+        eval_idle_pose(t_norm)
+    }
+}
+
+fn push_u16_le(mut out: Vec<u8>, v: u16) {
+    out.push((v & 255u16).to_u8())
+    out.push(((v >> 8) & 255u16).to_u8())
+}
+
+fn push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 255u32).to_u8())
+    out.push(((v >> 8) & 255u32).to_u8())
+    out.push(((v >> 16) & 255u32).to_u8())
+    out.push(((v >> 24) & 255u32).to_u8())
+}
+
+fn push_f32_le(mut out: Vec<u8>, v: f32) {
+    push_u32_le(mut out, v.to_bits())
+}
+
+fn pad4(mut out: Vec<u8>, fill: u8) {
+    while (out.len() & 3u64) != 0u64 {
+        out.push(fill)
+    }
+}
+
+fn read_u16_le(b: [u8], off: u64) -> u16 {
+    (b[off].to_u16()) | (b[off + 1u64].to_u16() << 8)
+}
+
+fn read_u32_le(b: [u8], off: u64) -> u32 {
+    (b[off].to_u32())
+        | (b[off + 1u64].to_u32() << 8)
+        | (b[off + 2u64].to_u32() << 16)
+        | (b[off + 3u64].to_u32() << 24)
+}
+
+fn read_f32_le(b: [u8], off: u64) -> f32 {
+    f32.from_bits(read_u32_le(b, off))
+}
+
+fn slice_copy(src: [u8], off: u64, len: u64, mut dst: Vec<u8>) {
+    for i in 0u64..len {
+        dst.push(src[off + i])
+    }
+}
+
+fn find_substr(hay: [u8], start: u64, needle: str) -> i64 {
+    let nlen = needle.len()
+    if nlen == 0u64 || start + nlen > hay.len() { return -1 }
+    let limit = hay.len() - nlen + 1u64
+    for i in start..limit {
+        let ok = true
+        for j in 0u64..nlen {
+            if hay[i + j] != needle.byte(j) {
+                ok = false
+                break
+            }
+        }
+        if ok { return i.to_i64() }
+    }
+    -1
+}
+
+fn parse_u64_after(hay: [u8], start: u64, key: str) -> u64 {
+    let p = find_substr(hay, start, key)
+    if p < 0 { return 0u64 }
+    let idx = p.to_u64() + key.len()
+    while idx < hay.len() && (hay[idx] < 48u8 || hay[idx] > 57u8) {
+        idx = idx + 1u64
+    }
+    let val = 0u64
+    while idx < hay.len() && hay[idx] >= 48u8 && hay[idx] <= 57u8 {
+        val = val * 10u64 + (hay[idx] - 48u8).to_u64()
+        idx = idx + 1u64
+    }
+    val
+}
+
+fn parse_str_after(hay: [u8], start: u64, key: str) -> str {
+    let p = find_substr(hay, start, key)
+    if p < 0 { return "" }
+    let idx = p.to_u64() + key.len()
+    while idx < hay.len() && hay[idx] != 34u8 {
+        idx = idx + 1u64
+    }
+    idx = idx + 1u64
+    let out = ""
+    while idx < hay.len() && hay[idx] != 34u8 {
+        let ch = hay[idx]
+        if ch == 47u8 { out.push("/") }
+        else if ch == 105u8 { out.push("i") }
+        else if ch == 109u8 { out.push("m") }
+        else if ch == 97u8 { out.push("a") }
+        else if ch == 103u8 { out.push("g") }
+        else if ch == 101u8 { out.push("e") }
+        else if ch == 106u8 { out.push("j") }
+        else if ch == 112u8 { out.push("p") }
+        else if ch == 110u8 { out.push("n") }
+        idx = idx + 1u64
+    }
+    out
+}
+
+struct BvSpan {
+    pub offset: u64
+    pub length: u64
+}
+
+struct AccInfo {
+    pub bv: u64
+    pub comp: u64
+    pub count: u64
+}
+
+struct ImgInfo {
+    pub bv: u64
+    pub mime: str
+}
+
+fn parse_buffer_views(json_bytes: [u8]) -> Vec<BvSpan> {
+    let out: Vec<BvSpan> = []
+    let p = find_substr(json_bytes, 0u64, "\"bufferViews\":[")
+    if p < 0 { return out }
+    let cur = p.to_u64() + 15u64
+    while cur < json_bytes.len() && json_bytes[cur] != 93u8 {
+        if json_bytes[cur] == 123u8 {
+            let end_b = cur
+            while end_b < json_bytes.len() && json_bytes[end_b] != 125u8 {
+                end_b = end_b + 1u64
+            }
+            let sub: Vec<u8> = []
+            for k in cur..(end_b + 1u64) { sub.push(json_bytes[k]) }
+            let blen = parse_u64_after(sub, 0u64, "\"byteLength\":")
+            let boff = parse_u64_after(sub, 0u64, "\"byteOffset\":")
+            out.push(BvSpan { offset: boff, length: blen })
+            cur = end_b + 1u64
+        } else {
+            cur = cur + 1u64
+        }
+    }
+    out
+}
+
+fn parse_accessors(json_bytes: [u8]) -> Vec<AccInfo> {
+    let out: Vec<AccInfo> = []
+    let p = find_substr(json_bytes, 0u64, "\"accessors\":[")
+    if p < 0 { return out }
+    let cur = p.to_u64() + 13u64
+    while cur < json_bytes.len() && json_bytes[cur] != 93u8 {
+        if json_bytes[cur] == 123u8 {
+            let depth = 1i32
+            let end_b = cur + 1u64
+            while end_b < json_bytes.len() && depth > 0 {
+                if json_bytes[end_b] == 123u8 { depth = depth + 1 }
+                else if json_bytes[end_b] == 125u8 { depth = depth - 1 }
+                end_b = end_b + 1u64
+            }
+            let sub: Vec<u8> = []
+            for k in cur..end_b { sub.push(json_bytes[k]) }
+            let bv = parse_u64_after(sub, 0u64, "\"bufferView\":")
+            let comp = parse_u64_after(sub, 0u64, "\"componentType\":")
+            let count = parse_u64_after(sub, 0u64, "\"count\":")
+            out.push(AccInfo { bv, comp, count })
+            cur = end_b
+        } else {
+            cur = cur + 1u64
+        }
+    }
+    out
+}
+
+fn parse_images(json_bytes: [u8]) -> Vec<ImgInfo> {
+    let out: Vec<ImgInfo> = []
+    let p = find_substr(json_bytes, 0u64, "\"images\":[")
+    if p < 0 { return out }
+    let cur = p.to_u64() + 10u64
+    while cur < json_bytes.len() && json_bytes[cur] != 93u8 {
+        if json_bytes[cur] == 123u8 {
+            let end_b = cur
+            while end_b < json_bytes.len() && json_bytes[end_b] != 125u8 {
+                end_b = end_b + 1u64
+            }
+            let sub: Vec<u8> = []
+            for k in cur..(end_b + 1u64) { sub.push(json_bytes[k]) }
+            let bv = parse_u64_after(sub, 0u64, "\"bufferView\":")
+            let mime = parse_str_after(sub, 0u64, "\"mimeType\":")
+            out.push(ImgInfo { bv, mime })
+            cur = end_b + 1u64
+        } else {
+            cur = cur + 1u64
+        }
+    }
+    out
+}
+
+struct ParsedStatic {
+    pub raw: Vec<u8>
+    pub bin_off: u64
+    pub bvs: Vec<BvSpan>
+    pub accs: Vec<AccInfo>
+    pub imgs: Vec<ImgInfo>
+    pub pos_acc: u64
+    pub nrm_acc: u64
+    pub uv_acc: i64
+    pub col_acc: i64
+    pub tan_acc: i64
+    pub idx_acc: u64
+    pub base_tex: i64
+    pub orm_tex: i64
+    pub nrm_tex: i64
+    pub emi_tex: i64
+}
+
+fn parse_static_glb(path: str) -> ParsedStatic needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(path)? } catch { _ => [] }
+    let jlen = read_u32_le(raw, 12u64).to_u64()
+    let jb: Vec<u8> = []
+    for i in 0u64..jlen { jb.push(raw[20u64 + i]) }
+    let bin_off = 20u64 + jlen + 8u64
+    let bvs = parse_buffer_views(jb)
+    let accs = parse_accessors(jb)
+    let imgs = parse_images(jb)
+    let mp = find_substr(jb, 0u64, "\"meshes\":[")
+    let ms = if mp >= 0 { mp.to_u64() } else { 0u64 }
+    let pos_acc = parse_u64_after(jb, ms, "\"POSITION\":")
+    let nrm_acc = parse_u64_after(jb, ms, "\"NORMAL\":")
+    let uv_p = find_substr(jb, ms, "\"TEXCOORD_0\":")
+    let uv_acc = if uv_p >= 0 { parse_u64_after(jb, ms, "\"TEXCOORD_0\":").to_i64() } else { -1 }
+    let col_p = find_substr(jb, ms, "\"COLOR_0\":")
+    let col_acc = if col_p >= 0 { parse_u64_after(jb, ms, "\"COLOR_0\":").to_i64() } else { -1 }
+    let tan_p = find_substr(jb, ms, "\"TANGENT\":")
+    let tan_acc = if tan_p >= 0 { parse_u64_after(jb, ms, "\"TANGENT\":").to_i64() } else { -1 }
+    let idx_acc = parse_u64_after(jb, ms, "\"indices\":")
+
+    let mat_p = find_substr(jb, 0u64, "\"materials\":[")
+    let mat_s = if mat_p >= 0 { mat_p.to_u64() } else { 0u64 }
+    let bt_p = find_substr(jb, mat_s, "\"baseColorTexture\":")
+    let base_tex = if bt_p >= 0 { parse_u64_after(jb, bt_p.to_u64(), "\"index\":").to_i64() } else { -1 }
+    let ot_p = find_substr(jb, mat_s, "\"metallicRoughnessTexture\":")
+    let orm_tex = if ot_p >= 0 { parse_u64_after(jb, ot_p.to_u64(), "\"index\":").to_i64() } else { -1 }
+    let nt_p = find_substr(jb, mat_s, "\"normalTexture\":")
+    let nrm_tex = if nt_p >= 0 { parse_u64_after(jb, nt_p.to_u64(), "\"index\":").to_i64() } else { -1 }
+    let et_p = find_substr(jb, mat_s, "\"emissiveTexture\":")
+    let emi_tex = if et_p >= 0 { parse_u64_after(jb, et_p.to_u64(), "\"index\":").to_i64() } else { -1 }
+
+    ParsedStatic {
+        raw, bin_off, bvs, accs, imgs,
+        pos_acc, nrm_acc, uv_acc, col_acc, tan_acc, idx_acc,
+        base_tex, orm_tex, nrm_tex, emi_tex,
+    }
+}
+
+struct SkinWeight {
+    pub j0: u8
+    pub j1: u8
+    pub j2: u8
+    pub j3: u8
+    pub w0: f32
+    pub w1: f32
+    pub w2: f32
+    pub w3: f32
+}
+
+fn make_w1(j0: u32) -> SkinWeight {
+    SkinWeight { j0: j0.to_u8(), j1: 0u8, j2: 0u8, j3: 0u8, w0: 1.0, w1: 0.0, w2: 0.0, w3: 0.0 }
+}
+
+fn make_w2(j0: u32, w0: f32, j1: u32, w1: f32) -> SkinWeight {
+    let s = w0 + w1
+    let a = if s > 1e-6f32 { w0 / s } else { 1.0 }
+    SkinWeight { j0: j0.to_u8(), j1: j1.to_u8(), j2: 0u8, j3: 0u8, w0: a, w1: 1.0 - a, w2: 0.0, w3: 0.0 }
+}
+
+fn compute_sprinter_weight(py: f32, reg: u32) -> SkinWeight {
+    if reg == REG_PELVIS {
+        if py > 0.945f32 {
+            let wt = smoothstep(0.945, 1.010, py) * 0.45
+            return make_w2(1u32, 1.0 - wt, 2u32, wt)
+        }
+        return make_w1(1u32)
+    }
+    if reg == REG_TORSO {
+        return make_w1(2u32)
+    }
+    if reg == REG_HEAD {
+        if py < 1.545f32 {
+            let wt = (1.0 - smoothstep(1.500, 1.545, py)) * 0.35
+            return make_w2(3u32, 1.0 - wt, 2u32, wt)
+        }
+        return make_w1(3u32)
+    }
+    if reg == REG_ARM_L {
+        if py < 1.190f32 {
+            let wf = (1.0 - smoothstep(1.135, 1.190, py)) * 0.28
+            return make_w2(4u32, 1.0 - wf, 5u32, wf)
+        }
+        return make_w1(4u32)
+    }
+    if reg == REG_FOREARM_L {
+        return make_w1(5u32)
+    }
+    if reg == REG_ARM_R {
+        if py < 1.190f32 {
+            let wf = (1.0 - smoothstep(1.135, 1.190, py)) * 0.28
+            return make_w2(6u32, 1.0 - wf, 7u32, wf)
+        }
+        return make_w1(6u32)
+    }
+    if reg == REG_FOREARM_R {
+        return make_w1(7u32)
+    }
+    if reg == REG_THIGH_L {
+        if py > 0.840f32 {
+            let wp = smoothstep(0.840, 0.895, py) * 0.30
+            return make_w2(8u32, 1.0 - wp, 1u32, wp)
+        }
+        return make_w1(8u32)
+    }
+    if reg == REG_BLADE_L {
+        return make_w1(9u32)
+    }
+    if reg == REG_THIGH_R {
+        if py > 0.840f32 {
+            let wp = smoothstep(0.840, 0.895, py) * 0.30
+            return make_w2(10u32, 1.0 - wp, 1u32, wp)
+        }
+        return make_w1(10u32)
+    }
+    if reg == REG_BLADE_R {
+        return make_w1(11u32)
+    }
+    make_w1(12u32)
+}
+
+fn append_bv(mut bv_json: str, mut bv_n: u32, off: u64, len: u64, target: u32) -> u32 {
+    let id = bv_n
+    if bv_n > 0u32 { bv_json.push(",") }
+    if target > 0u32 {
+        bv_json.push("{\"buffer\":0,\"byteLength\":${len},\"byteOffset\":${off},\"target\":${target}}")
+    } else {
+        bv_json.push("{\"buffer\":0,\"byteLength\":${len},\"byteOffset\":${off}}")
+    }
+    bv_n = bv_n + 1u32
+    id
+}
+
+fn read_color_reg(ps: ParsedStatic, v: u64) -> u32 {
+    if ps.col_acc < 0 { return REG_TORSO }
+    let acc = ps.accs[ps.col_acc.to_u64()]
+    let bv = ps.bvs[acc.bv]
+    let cr = if acc.comp == 5126u64 {
+        read_f32_le(ps.raw, ps.bin_off + bv.offset + v * 16u64)
+    } else if acc.comp == 5123u64 {
+        read_u16_le(ps.raw, ps.bin_off + bv.offset + v * 8u64).to_f32() / 65535.0f32
+    } else {
+        ps.raw[ps.bin_off + bv.offset + v * 4u64].to_f32() / 255.0f32
+    }
+    let ri = (cr * 16.0f32 + 0.5f32).to_i32()
+    if ri < 1 { 1u32 } else if ri > 12 { 12u32 } else { ri.to_u32() }
+}
+
+struct PackedPrim {
+    pub pos_acc: u32
+    pub nrm_acc: u32
+    pub uv_acc: i32
+    pub tan_acc: i32
+    pub jnt_acc: u32
+    pub wgt_acc: u32
+    pub idx_acc: u32
+    pub vcount: u64
+    pub icount: u64
+    pub min_p: [f32; 3]
+    pub max_p: [f32; 3]
+}
+
+fn pack_skinned_prim(
+    ps: ParsedStatic,
+    mut bin: Vec<u8>,
+    mut bv_json: str,
+    mut bv_n: u32,
+    mut acc_json: str,
+    mut acc_n: u32,
+) -> PackedPrim {
+    let pos_a = ps.accs[ps.pos_acc]
+    let nrm_a = ps.accs[ps.nrm_acc]
+    let idx_a = ps.accs[ps.idx_acc]
+    let pos_bv = ps.bvs[pos_a.bv]
+    let nrm_bv = ps.bvs[nrm_a.bv]
+    let idx_bv = ps.bvs[idx_a.bv]
+    let vcount = pos_a.count
+    let icount = idx_a.count
+
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_y = 1e9f32
+    let max_y = -1e9f32
+    let min_z = 1e9f32
+    let max_z = -1e9f32
+
+    let jbuf: Vec<u8> = []
+    let wbuf: Vec<u8> = []
+    for v in 0u64..vcount {
+        let po = ps.bin_off + pos_bv.offset + v * 12u64
+        let px = read_f32_le(ps.raw, po)
+        let py = read_f32_le(ps.raw, po + 4u64)
+        let pz = read_f32_le(ps.raw, po + 8u64)
+        if px < min_x { min_x = px }
+        if px > max_x { max_x = px }
+        if py < min_y { min_y = py }
+        if py > max_y { max_y = py }
+        if pz < min_z { min_z = pz }
+        if pz > max_z { max_z = pz }
+        let reg = read_color_reg(ps, v)
+        let sw = compute_sprinter_weight(py, reg)
+        jbuf.push(sw.j0)
+        jbuf.push(sw.j1)
+        jbuf.push(sw.j2)
+        jbuf.push(sw.j3)
+        push_f32_le(mut wbuf, sw.w0)
+        push_f32_le(mut wbuf, sw.w1)
+        push_f32_le(mut wbuf, sw.w2)
+        push_f32_le(mut wbuf, sw.w3)
+    }
+
+    let idx16: Vec<u8> = []
+    let use_u16 = vcount < 65535u64
+    if use_u16 {
+        for k in 0u64..icount {
+            let vi = if idx_a.comp == 5125u64 {
+                read_u32_le(ps.raw, ps.bin_off + idx_bv.offset + k * 4u64)
+            } else {
+                read_u16_le(ps.raw, ps.bin_off + idx_bv.offset + k * 2u64).to_u32()
+            }
+            push_u16_le(mut idx16, vi.to_u16())
+        }
+    } else {
+        slice_copy(ps.raw, ps.bin_off + idx_bv.offset, idx_bv.length, mut idx16)
+    }
+
+    let off_p = bin.len()
+    slice_copy(ps.raw, ps.bin_off + pos_bv.offset, pos_bv.length, mut bin)
+    pad4(mut bin, 0u8)
+    let bv_p = append_bv(mut bv_json, mut bv_n, off_p, pos_bv.length, 34962u32)
+    let pos_id = acc_n
+    if acc_n > 0u32 { acc_json.push(",") }
+    acc_json.push("{\"bufferView\":${bv_p},\"componentType\":5126,\"count\":${vcount},\"max\":[${fmt_f(max_x)},${fmt_f(max_y)},${fmt_f(max_z)}],\"min\":[${fmt_f(min_x)},${fmt_f(min_y)},${fmt_f(min_z)}],\"type\":\"VEC3\"}")
+    acc_n = acc_n + 1u32
+
+    let off_n = bin.len()
+    slice_copy(ps.raw, ps.bin_off + nrm_bv.offset, nrm_bv.length, mut bin)
+    pad4(mut bin, 0u8)
+    let bv_nrm = append_bv(mut bv_json, mut bv_n, off_n, nrm_bv.length, 34962u32)
+    let nrm_id = acc_n
+    acc_json.push(",{\"bufferView\":${bv_nrm},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC3\"}")
+    acc_n = acc_n + 1u32
+
+    let uv_id = -1i32
+    if ps.uv_acc >= 0 {
+        let uv_bv = ps.bvs[ps.accs[ps.uv_acc.to_u64()].bv]
+        let off_u = bin.len()
+        slice_copy(ps.raw, ps.bin_off + uv_bv.offset, uv_bv.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_u = append_bv(mut bv_json, mut bv_n, off_u, uv_bv.length, 34962u32)
+        uv_id = acc_n.to_i32()
+        acc_json.push(",{\"bufferView\":${bv_u},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC2\"}")
+        acc_n = acc_n + 1u32
+    }
+
+    let tan_id = -1i32
+
+    let off_j = bin.len()
+    for b in jbuf { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_j = append_bv(mut bv_json, mut bv_n, off_j, jbuf.len(), 34962u32)
+    let jnt_id = acc_n
+    acc_json.push(",{\"bufferView\":${bv_j},\"componentType\":5121,\"count\":${vcount},\"type\":\"VEC4\"}")
+    acc_n = acc_n + 1u32
+
+    let off_w = bin.len()
+    for b in wbuf { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_w = append_bv(mut bv_json, mut bv_n, off_w, wbuf.len(), 34962u32)
+    let wgt_id = acc_n
+    acc_json.push(",{\"bufferView\":${bv_w},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC4\"}")
+    acc_n = acc_n + 1u32
+
+    let off_i = bin.len()
+    for b in idx16 { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_i = append_bv(mut bv_json, mut bv_n, off_i, idx16.len(), 34963u32)
+    let idx_id = acc_n
+    let icomp = if use_u16 { 5123u32 } else { 5125u32 }
+    acc_json.push(",{\"bufferView\":${bv_i},\"componentType\":${icomp},\"count\":${icount},\"type\":\"SCALAR\"}")
+    acc_n = acc_n + 1u32
+
+    PackedPrim {
+        pos_acc: pos_id, nrm_acc: nrm_id, uv_acc: uv_id, tan_acc: tan_id,
+        jnt_acc: jnt_id, wgt_acc: wgt_id, idx_acc: idx_id,
+        vcount, icount,
+        min_p: [min_x, min_y, min_z],
+        max_p: [max_x, max_y, max_z],
+    }
+}
+
+struct AnimMeta {
+    pub name: str
+    pub frames: u32
+    pub fps: u32
+    pub loop_clip: bool
+    pub time_acc: u32
+    pub pel_t_acc: u32
+    pub rot_accs: Vec<u32>
+}
+
+pub fn assemble_sprinter_glb(s: baku.Scene) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let _ = s.current_frame()?
+    let body = parse_static_glb("build/art/sprinter-body-static.glb")
+    let glass = parse_static_glb("build/art/sprinter-glass-static.glb")
+
+    let bin: Vec<u8> = []
+    let bv_json = ""
+    let acc_json = ""
+    let bv_n = 0u32
+    let acc_n = 0u32
+
+    let p_body = pack_skinned_prim(body, mut bin, mut bv_json, mut bv_n, mut acc_json, mut acc_n)
+    let p_glass = pack_skinned_prim(glass, mut bin, mut bv_json, mut bv_n, mut acc_json, mut acc_n)
+
+    let imgs_json = ""
+    let tex_json = ""
+    for i in 0u64..body.imgs.len() {
+        let im = body.imgs[i]
+        let span = body.bvs[im.bv]
+        let off = bin.len()
+        slice_copy(body.raw, body.bin_off + span.offset, span.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_im = append_bv(mut bv_json, mut bv_n, off, span.length, 0u32)
+        if i > 0u64 {
+            imgs_json.push(",")
+            tex_json.push(",")
+        }
+        imgs_json.push("{\"bufferView\":${bv_im},\"mimeType\":\"${im.mime}\"}")
+        tex_json.push("{\"sampler\":0,\"source\":${i}}")
+    }
+
+    let jdefs = sprinter_joints()
+    let nj = jdefs.len()
+
+    let off_ibm = bin.len()
+    for j in 0u64..nj {
+        let h = jdefs[j].head
+        let m16: [f32; 16] = [
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            -h[0], -h[1], -h[2], 1.0,
+        ]
+        for k in 0u64..16u64 {
+            push_f32_le(mut bin, m16[k])
+        }
+    }
+    let bv_ibm = append_bv(mut bv_json, mut bv_n, off_ibm, nj * 64u64, 0u32)
+    let ibm_acc = acc_n
+    acc_json.push(",{\"bufferView\":${bv_ibm},\"componentType\":5126,\"count\":${nj},\"type\":\"MAT4\"}")
+    acc_n = acc_n + 1u32
+
+    let clip_names: [str; 4] = ["idle", "run", "air_jump", "shoot"]
+    let clip_frames: [u32; 4] = [48u32, 20u32, 24u32, 16u32]
+    let clip_loops: [bool; 4] = [true, true, true, false]
+    let fps = 24u32
+    let anims_meta: Vec<AnimMeta> = []
+    let pel_rest = jdefs[1].head
+
+    for ci in 0u64..4u64 {
+        let cname = clip_names[ci].clone()
+        let nf = clip_frames[ci]
+        let nkeys = (nf + 1u32).to_u64()
+        let dur = nf.to_f32() / fps.to_f32()
+
+        let off_t = bin.len()
+        for f in 0u64..nkeys {
+            push_f32_le(mut bin, f.to_f32() / fps.to_f32())
+        }
+        let bv_t = append_bv(mut bv_json, mut bv_n, off_t, nkeys * 4u64, 0u32)
+        let time_acc = acc_n
+        acc_json.push(",{\"bufferView\":${bv_t},\"componentType\":5126,\"count\":${nkeys},\"max\":[${fmt_f(dur)}],\"min\":[0.0],\"type\":\"SCALAR\"}")
+        acc_n = acc_n + 1u32
+
+        let frames_eval: Vec<PoseFrame> = []
+        for f in 0u64..nkeys {
+            frames_eval.push(eval_clip_pose(cname, f.to_f32() / nf.to_f32()))
+        }
+
+        let off_pt = bin.len()
+        for f in 0u64..nkeys {
+            let d = frames_eval[f].pelvis_delta
+            push_f32_le(mut bin, pel_rest[0] + d[0])
+            push_f32_le(mut bin, pel_rest[1] + d[1])
+            push_f32_le(mut bin, pel_rest[2] + d[2])
+        }
+        let bv_pt = append_bv(mut bv_json, mut bv_n, off_pt, nkeys * 12u64, 0u32)
+        let pel_t_acc = acc_n
+        acc_json.push(",{\"bufferView\":${bv_pt},\"componentType\":5126,\"count\":${nkeys},\"type\":\"VEC3\"}")
+        acc_n = acc_n + 1u32
+
+        let rot_accs: Vec<u32> = []
+        for j in 1u64..nj {
+            let off_r = bin.len()
+            for f in 0u64..nkeys {
+                let q = frames_eval[f].rots[j]
+                push_f32_le(mut bin, q[0])
+                push_f32_le(mut bin, q[1])
+                push_f32_le(mut bin, q[2])
+                push_f32_le(mut bin, q[3])
+            }
+            let bv_r = append_bv(mut bv_json, mut bv_n, off_r, nkeys * 16u64, 0u32)
+            let racc = acc_n
+            acc_json.push(",{\"bufferView\":${bv_r},\"componentType\":5126,\"count\":${nkeys},\"type\":\"VEC4\"}")
+            acc_n = acc_n + 1u32
+            rot_accs.push(racc)
+        }
+
+        anims_meta.push(AnimMeta {
+            name: cname, frames: nf, fps, loop_clip: clip_loops[ci],
+            time_acc, pel_t_acc, rot_accs,
+        })
+    }
+    pad4(mut bin, 0u8)
+
+    let nodes_json = "{\"mesh\":0,\"name\":\"SprinterMesh\",\"skin\":0}"
+    for j in 0u64..nj {
+        let jd = jdefs[j]
+        let phead: [f32; 3] = if jd.parent < 0 { [0.0, 0.0, 0.0] } else { jdefs[jd.parent.to_u64()].head }
+        let lx = jd.head[0] - phead[0]
+        let ly = jd.head[1] - phead[1]
+        let lz = jd.head[2] - phead[2]
+        let kids: Vec<u64> = []
+        for c in 0u64..nj {
+            if jdefs[c].parent == j.to_i32() { kids.push(c + 1u64) }
+        }
+        nodes_json.push(",{")
+        if kids.len() > 0u64 {
+            nodes_json.push("\"children\":[")
+            for k in 0u64..kids.len() {
+                if k > 0u64 { nodes_json.push(",") }
+                nodes_json.push("${kids[k]}")
+            }
+            nodes_json.push("],")
+        }
+        nodes_json.push("\"name\":\"${jd.name}\",\"rotation\":[0.0,0.0,0.0,1.0],\"translation\":[${fmt_f(lx)},${fmt_f(ly)},${fmt_f(lz)}]}")
+    }
+
+    let skin_joints = ""
+    for j in 0u64..nj {
+        if j > 0u64 { skin_joints.push(",") }
+        skin_joints.push("${j + 1u64}")
+    }
+
+    let anims_json = ""
+    for ci in 0u64..anims_meta.len() {
+        let am = anims_meta[ci]
+        if ci > 0u64 { anims_json.push(",") }
+        anims_json.push("{\"channels\":[{\"sampler\":0,\"target\":{\"node\":2,\"path\":\"translation\"}}")
+        for r_i in 0u64..am.rot_accs.len() {
+            anims_json.push(",{\"sampler\":${r_i + 1u64},\"target\":{\"node\":${r_i + 2u64},\"path\":\"rotation\"}}")
+        }
+        anims_json.push("],\"name\":\"${am.name}\",\"samplers\":[{\"input\":${am.time_acc},\"interpolation\":\"LINEAR\",\"output\":${am.pel_t_acc}}")
+        for r_i in 0u64..am.rot_accs.len() {
+            anims_json.push(",{\"input\":${am.time_acc},\"interpolation\":\"LINEAR\",\"output\":${am.rot_accs[r_i]}}")
+        }
+        anims_json.push("]}")
+    }
+
+    let b_idx = if body.base_tex >= 0 { body.base_tex } else { 0 }
+    let o_idx = if body.orm_tex >= 0 { body.orm_tex } else { 1 }
+    let n_idx = if body.nrm_tex >= 0 { body.nrm_tex } else { 2 }
+    let mat0 = "{\"doubleSided\":false,\"name\":\"SprinterPBR\""
+    if body.emi_tex >= 0 {
+        mat0.push(",\"emissiveFactor\":[0.75,0.75,0.75],\"emissiveTexture\":{\"index\":${body.emi_tex}}")
+    }
+    mat0.push(",\"normalTexture\":{\"index\":${n_idx},\"scale\":1.0},\"occlusionTexture\":{\"index\":${o_idx}},\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,1.0,1.0,1.0],\"baseColorTexture\":{\"index\":${b_idx}},\"metallicFactor\":1.0,\"metallicRoughnessTexture\":{\"index\":${o_idx}},\"roughnessFactor\":1.0}}")
+    let mat1 = "{\"alphaMode\":\"BLEND\",\"doubleSided\":false,\"name\":\"SprinterGlass\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.94,0.98,1.0,0.09],\"metallicFactor\":0.10,\"roughnessFactor\":0.025}}"
+
+    let prim0 = "{\"attributes\":{\"JOINTS_0\":${p_body.jnt_acc},\"NORMAL\":${p_body.nrm_acc},\"POSITION\":${p_body.pos_acc}"
+    if p_body.tan_acc >= 0 { prim0.push(",\"TANGENT\":${p_body.tan_acc}") }
+    if p_body.uv_acc >= 0 { prim0.push(",\"TEXCOORD_0\":${p_body.uv_acc}") }
+    prim0.push(",\"WEIGHTS_0\":${p_body.wgt_acc}},\"indices\":${p_body.idx_acc},\"material\":0}")
+
+    let prim1 = "{\"attributes\":{\"JOINTS_0\":${p_glass.jnt_acc},\"NORMAL\":${p_glass.nrm_acc},\"POSITION\":${p_glass.pos_acc}"
+    if p_glass.uv_acc >= 0 { prim1.push(",\"TEXCOORD_0\":${p_glass.uv_acc}") }
+    prim1.push(",\"WEIGHTS_0\":${p_glass.wgt_acc}},\"indices\":${p_glass.idx_acc},\"material\":1}")
+
+    let full_json = "{"
+    full_json.push("\"accessors\":[${acc_json}]")
+    full_json.push(",\"animations\":[${anims_json}]")
+    full_json.push(",\"asset\":{\"generator\":\"baku-blood-hemorush\",\"version\":\"2.0\"}")
+    full_json.push(",\"bufferViews\":[${bv_json}]")
+    full_json.push(",\"buffers\":[{\"byteLength\":${bin.len()}}]")
+    full_json.push(",\"images\":[${imgs_json}]")
+    full_json.push(",\"materials\":[${mat0},${mat1}]")
+    full_json.push(",\"meshes\":[{\"name\":\"Sprinter\",\"primitives\":[${prim0},${prim1}]}]")
+    full_json.push(",\"nodes\":[${nodes_json}]")
+    full_json.push(",\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":10497,\"wrapT\":10497}]")
+    full_json.push(",\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}]")
+    full_json.push(",\"skins\":[{\"inverseBindMatrices\":${ibm_acc},\"joints\":[${skin_joints}],\"name\":\"SprinterRig\",\"skeleton\":1}]")
+    full_json.push(",\"textures\":[${tex_json}]")
+    full_json.push("}")
+
+    let jc: Vec<u8> = []
+    for i in 0u64..full_json.len() { jc.push(full_json.byte(i)) }
+    pad4(mut jc, 32u8)
+
+    let total_len = (12u64 + 8u64 + jc.len() + 8u64 + bin.len()).to_u32()
+    let glb: Vec<u8> = []
+    push_u32_le(mut glb, 1179937895u32)
+    push_u32_le(mut glb, 2u32)
+    push_u32_le(mut glb, total_len)
+    push_u32_le(mut glb, jc.len().to_u32())
+    push_u32_le(mut glb, 1313821514u32)
+    for b in jc { glb.push(b) }
+    push_u32_le(mut glb, bin.len().to_u32())
+    push_u32_le(mut glb, 5130562u32)
+    for b in bin { glb.push(b) }
+    let _ = try { std.sys.Fs.write("web/models/sprinter.glb", glb)? } catch { _ => () }
+
+    let rig_json = "{\n"
+    rig_json.push("  \"asset\": \"sprinter\",\n")
+    rig_json.push("  \"chassis\": \"R1 // SYRINGE SPRINTER\",\n")
+    rig_json.push("  \"up_axis\": \"Y\",\n")
+    rig_json.push("  \"forward_axis\": \"-Z\",\n")
+    rig_json.push("  \"standing_height_m\": 1.75,\n")
+    rig_json.push("  \"bone_count\": ${nj},\n")
+    rig_json.push("  \"joint_names\": [")
+    for j in 0u64..nj {
+        if j > 0u64 { rig_json.push(", ") }
+        rig_json.push("\"${jdefs[j].name}\"")
+    }
+    rig_json.push("],\n")
+    rig_json.push("  \"parents\": [")
+    for j in 0u64..nj {
+        if j > 0u64 { rig_json.push(", ") }
+        rig_json.push("${jdefs[j].parent}")
+    }
+    rig_json.push("],\n")
+    rig_json.push("  \"rest_heads\": [\n")
+    for j in 0u64..nj {
+        let h = jdefs[j].head
+        let comma = if j + 1u64 < nj { "," } else { "" }
+        rig_json.push("    [${fmt_f(h[0])}, ${fmt_f(h[1])}, ${fmt_f(h[2])}]${comma}\n")
+    }
+    rig_json.push("  ],\n")
+    rig_json.push("  \"joints\": [\n")
+    for j in 0u64..nj {
+        let jd = jdefs[j]
+        let h = jd.head
+        let comma = if j + 1u64 < nj { "," } else { "" }
+        rig_json.push("    {\"index\": ${j}, \"name\": \"${jd.name}\", \"parent\": ${jd.parent}, \"rest_head\": [${fmt_f(h[0])}, ${fmt_f(h[1])}, ${fmt_f(h[2])}]}${comma}\n")
+    }
+    rig_json.push("  ],\n")
+    rig_json.push("  \"animations\": [\n")
+    for ci in 0u64..anims_meta.len() {
+        let am = anims_meta[ci]
+        let dur = am.frames.to_f32() / am.fps.to_f32()
+        let lstr = if am.loop_clip { "true" } else { "false" }
+        let comma = if ci + 1u64 < anims_meta.len() { "," } else { "" }
+        rig_json.push("    {\"name\": \"${am.name}\", \"duration\": ${fmt_f(dur)}, \"frames\": ${am.frames}, \"fps\": ${am.fps}, \"loop\": ${lstr}}${comma}\n")
+    }
+    rig_json.push("  ]\n")
+    rig_json.push("}\n")
+
+    let _ = try { std.sys.write_text("art/actors/rig.json", rig_json)? } catch { _ => () }
+    let _ = try {
+        std.sys.Stdio.write_out("SPRINTER_RIGGED bytes=${total_len} body_tris=${p_body.icount / 3u64} glass_tris=${p_glass.icount / 3u64} bones=${nj} y_up=[${fmt_f(p_body.min_p[1])},${fmt_f(p_body.max_p[1])}]\n")?
+    } catch { _ => () }
+}

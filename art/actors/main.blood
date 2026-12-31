@@ -1,0 +1,40 @@
+use baku;
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    let piece = baku.arg_str("piece", "all")
+
+    if task == "bake" || task == "model" {
+        if piece == "rocket" {
+            build_rocket(s)?
+        } else if piece == "rocket-overdrive" {
+            build_rocket_overdrive(s)?
+        } else if piece == "vial-pack" {
+            build_vial_pack(s)?
+        } else if piece == "launcher-vm" {
+            build_launcher_vm(s)?
+        } else if piece == "sprinter" {
+            build_sprinter(s)?
+        }
+    } else if task == "export" {
+        if piece == "rocket" {
+            export_static_piece(s, "rocket", false, 1.5)?
+        } else if piece == "rocket-overdrive" {
+            export_static_piece(s, "rocket-overdrive", false, 1.7)?
+        } else if piece == "vial-pack" {
+            export_static_piece(s, "vial-pack", true, 0.72)?
+        } else if piece == "launcher-vm" {
+            export_static_piece(s, "launcher-vm", true, 0.72)?
+        } else if piece == "sprinter" {
+            export_sprinter_statics(s)?
+        }
+    } else if task == "rig" {
+        assemble_sprinter_glb(s)?
+    } else if task == "qa" {
+        check_actor_glb(s, piece)?
+    } else if task == "hero" {
+        render_actors_sheet(s, false)?
+    } else if task == "game" {
+        render_actors_sheet(s, true)?
+    }
+}

@@ -1,0 +1,96 @@
+use baku;
+
+pub fn col_chalk() -> [f32; 3] { baku.srgb(0.925, 0.910, 0.875) }
+pub fn col_chalk_hi() -> [f32; 3] { baku.srgb(0.965, 0.955, 0.930) }
+pub fn col_chalk_shade() -> [f32; 3] { baku.srgb(0.790, 0.775, 0.740) }
+pub fn col_mid() -> [f32; 3] { baku.srgb(0.722, 0.714, 0.690) }
+pub fn col_mid_dark() -> [f32; 3] { baku.srgb(0.460, 0.465, 0.480) }
+pub fn col_ink() -> [f32; 3] { baku.srgb(0.157, 0.169, 0.188) }
+pub fn col_ink_deep() -> [f32; 3] { baku.srgb(0.045, 0.050, 0.058) }
+pub fn col_tarmac() -> [f32; 3] { baku.srgb(0.078, 0.086, 0.102) }
+pub fn col_tarmac_hi() -> [f32; 3] { baku.srgb(0.165, 0.180, 0.205) }
+pub fn col_gunmetal() -> [f32; 3] { baku.srgb(0.195, 0.215, 0.245) }
+pub fn col_gunmetal_hi() -> [f32; 3] { baku.srgb(0.360, 0.395, 0.440) }
+pub fn col_steel() -> [f32; 3] { baku.srgb(0.620, 0.640, 0.670) }
+pub fn col_crimson() -> [f32; 3] { baku.srgb(0.863, 0.110, 0.102) }
+pub fn col_crimson_dark() -> [f32; 3] { baku.srgb(0.557, 0.055, 0.071) }
+pub fn col_crimson_hot() -> [f32; 3] { baku.srgb(0.960, 0.110, 0.075) }
+pub fn col_blood_emit() -> [f32; 3] { [0.680, 0.003, 0.004] }
+pub fn col_cyan() -> [f32; 3] { baku.srgb(0.220, 0.847, 1.000) }
+pub fn col_cyan_core() -> [f32; 3] { baku.srgb(0.880, 0.985, 1.000) }
+pub fn col_sky_zenith() -> [f32; 3] { baku.srgb(0.847, 0.910, 0.949) }
+pub fn col_sky_horizon() -> [f32; 3] { baku.srgb(0.933, 0.953, 0.965) }
+pub fn col_glass_tint() -> [f32; 3] { baku.srgb(0.940, 0.980, 1.000) }
+
+pub fn tau() -> f32 { 6.2831853f32 }
+pub fn pi() -> f32 { 3.1415927f32 }
+
+pub fn clamp01(x: f32) -> f32 {
+    if x < 0.0f32 { 0.0f32 } else if x > 1.0f32 { 1.0f32 } else { x }
+}
+
+pub fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = clamp01((x - e0) / (e1 - e0))
+    t * t * (3.0f32 - 2.0f32 * t)
+}
+
+pub fn abs_f(x: f32) -> f32 {
+    std.f32.abs(x)
+}
+
+pub fn min_f(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+pub fn max_f(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+pub fn v3_add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+pub fn v3_sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+pub fn v3_scale(a: [f32; 3], s: f32) -> [f32; 3] {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+pub fn v3_cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+pub fn v3_dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+pub fn v3_norm(a: [f32; 3]) -> [f32; 3] {
+    let l = std.f32.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+    if l > 1e-8f32 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 0.0, 1.0] }
+}
+
+pub fn fmt_f(v: f32) -> str {
+    let neg = v < 0.0f32
+    let av = if neg { -v } else { v }
+    let scaled = (av * 100000.0f32 + 0.5f32).to_i64()
+    if scaled == 0 {
+        return "0.0"
+    }
+    let whole = scaled / 100000
+    let frac = scaled % 100000
+    let fstr = "${frac}"
+    while fstr.len() < 5u64 {
+        fstr = "0${fstr}"
+    }
+    if neg { "-${whole}.${fstr}" } else { "${whole}.${fstr}" }
+}

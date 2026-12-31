@@ -1,0 +1,72 @@
+use baku;
+
+struct QaExpect {
+    pub min_y: f32
+    pub max_y: f32
+    pub min_len: f32
+    pub max_len: f32
+    pub max_tris: u64
+    pub tol: f32
+}
+
+fn expect_piece(name: str) -> QaExpect {
+    if name == "sprinter" {
+        QaExpect { min_y: 0.0, max_y: 1.75, min_len: 0.45, max_len: 1.10, max_tris: 24000u64, tol: 0.010 }
+    } else if name == "launcher-vm" {
+        QaExpect { min_y: -0.171, max_y: 0.219, min_len: 0.80, max_len: 0.90, max_tris: 16000u64, tol: 0.015 }
+    } else if name == "rocket" {
+        QaExpect { min_y: -0.10, max_y: 0.10, min_len: 0.54, max_len: 0.58, max_tris: 8000u64, tol: 0.010 }
+    } else if name == "rocket-overdrive" {
+        QaExpect { min_y: -0.11, max_y: 0.11, min_len: 0.60, max_len: 0.64, max_tris: 10000u64, tol: 0.010 }
+    } else {
+        QaExpect { min_y: 0.0, max_y: 0.52, min_len: 0.18, max_len: 0.34, max_tris: 10000u64, tol: 0.010 }
+    }
+}
+
+fn fmt3(a: [f32; 3]) -> str {
+    "[${fmt_f(a[0])},${fmt_f(a[1])},${fmt_f(a[2])}]"
+}
+
+pub fn check_actor_glb(s: baku.Scene, name: str) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let _ = s.import_glb("web/models/${name}.glb")?
+    let lo = [1e9f32, 1e9f32, 1e9f32]
+    let hi = [-1e9f32, -1e9f32, -1e9f32]
+    let tris = 0u64
+    let verts = 0u64
+    let meshes = 0u64
+    for o in s.scene_objects()? {
+        if o.kind()? == .Mesh {
+            meshes = meshes + 1u64
+            let b = o.bounds()?
+            for c in 0u64..3u64 {
+                if b.min[c] < lo[c] { lo[c] = b.min[c] }
+                if b.max[c] > hi[c] { hi[c] = b.max[c] }
+            }
+            let mc = o.mesh_counts()?
+            tris = tris + mc.tris
+            verts = verts + mc.verts
+        }
+    }
+    let gmin = [lo[0], lo[2], -hi[1]]
+    let gmax = [hi[0], hi[2], -lo[1]]
+    let size = [gmax[0] - gmin[0], gmax[1] - gmin[1], gmax[2] - gmin[2]]
+    let e = expect_piece(name)
+    let fails: Vec<str> = []
+    if meshes == 0u64 { fails.push("no_meshes") }
+    if tris == 0u64 || tris > e.max_tris { fails.push("tris_${tris}") }
+    if abs_f(gmin[1] - e.min_y) > e.tol { fails.push("ymin_${fmt_f(gmin[1])}") }
+    if abs_f(gmax[1] - e.max_y) > e.tol { fails.push("ymax_${fmt_f(gmax[1])}") }
+    if size[2] < e.min_len || size[2] > e.max_len { fails.push("zlen_${fmt_f(size[2])}") }
+    let status = if fails.len() == 0u64 { "PASS" } else { "FAIL(${std.text.join(fails, ",")})" }
+    let extra = if name == "launcher-vm" {
+        " forward=-Z muzzle=[0.0,0.07500,-0.63000]"
+    } else if name == "sprinter" {
+        " forward=-Z height=${fmt_f(size[1])}"
+    } else if name == "vial-pack" {
+        " up=+Y height=${fmt_f(size[1])}"
+    } else {
+        " forward=-Z length=${fmt_f(size[2])}"
+    }
+    let report = "${name}: status=${status} meshes=${meshes} tris=${tris} verts=${verts} size_xyz=${fmt3(size)} glb_min=${fmt3(gmin)} glb_max=${fmt3(gmax)}${extra}\n"
+    let _ = try { std.sys.write_text("build/qa/${name}.txt", report)? } catch { _ => () }
+}

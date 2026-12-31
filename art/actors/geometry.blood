@@ -1,0 +1,421 @@
+use baku;
+
+pub fn tag_region(obj: baku.Obj, reg: u32, param_g: f32) needs { baku.Baku } fails { baku.BaError } {
+    let mc = obj.mesh_counts()?
+    let corners = mc.tris * 3u64
+    let _ = obj.attr_add("COLOR_0", .Corner, .FloatColor)?
+    let r = clamp01(reg.to_f32() / 16.0f32)
+    let g = clamp01(param_g)
+    let rgba: Vec<f32> = []
+    for _i in 0u64..corners {
+        rgba.push(r)
+        rgba.push(g)
+        rgba.push(0.0f32)
+        rgba.push(1.0f32)
+    }
+    let _ = obj.attr_set_colors("COLOR_0", .Corner, rgba)?
+}
+
+pub fn tag_obj_uniform(obj: baku.Obj, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    if reg > 0u32 {
+        tag_region(obj, reg, 0.5f32)?
+    }
+    obj
+}
+
+fn tri_area2(ax: f32, ay: f32, bx: f32, by: f32, cx: f32, cy: f32) -> f32 {
+    (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+}
+
+pub fn triangulate_2d(px: [f32], py: [f32]) -> Vec<u32> {
+    let n = px.len()
+    let area = 0.0f32
+    for i in 0u64..n {
+        let j = (i + 1u64) % n
+        area = area + px[i] * py[j] - px[j] * py[i]
+    }
+    let rem: Vec<u64> = []
+    for i in 0u64..n {
+        rem.push(if area >= 0.0f32 { i } else { n - 1u64 - i })
+    }
+    let out: Vec<u32> = []
+    let guard = 0u64
+    while rem.len() > 3u64 && guard < n * n * 4u64 {
+        guard = guard + 1u64
+        let m = rem.len()
+        let found = false
+        let ear = 0u64
+        for k in 0u64..m {
+            if found { continue }
+            let a = rem[(k + m - 1u64) % m]
+            let b = rem[k]
+            let c = rem[(k + 1u64) % m]
+            if tri_area2(px[a], py[a], px[b], py[b], px[c], py[c]) <= 1e-12f32 { continue }
+            let inside = false
+            for q in 0u64..m {
+                let p = rem[q]
+                if p == a || p == b || p == c { continue }
+                let d1 = tri_area2(px[a], py[a], px[b], py[b], px[p], py[p])
+                let d2 = tri_area2(px[b], py[b], px[c], py[c], px[p], py[p])
+                let d3 = tri_area2(px[c], py[c], px[a], py[a], px[p], py[p])
+                if d1 >= 0.0f32 && d2 >= 0.0f32 && d3 >= 0.0f32 { inside = true }
+            }
+            if !inside {
+                found = true
+                ear = k
+            }
+        }
+        let a = rem[(ear + m - 1u64) % m]
+        let b = rem[ear]
+        let c = rem[(ear + 1u64) % m]
+        out.push(a.to_u32())
+        out.push(b.to_u32())
+        out.push(c.to_u32())
+        let next: Vec<u64> = []
+        for k in 0u64..m {
+            if k != ear { next.push(rem[k]) }
+        }
+        rem = next
+    }
+    if rem.len() == 3u64 {
+        out.push(rem[0].to_u32())
+        out.push(rem[1].to_u32())
+        out.push(rem[2].to_u32())
+    }
+    out
+}
+
+fn cap_tris(xyz: [f32], base: u64, n: u64) -> Vec<u32> {
+    let nrm = [0.0f32, 0.0f32, 0.0f32]
+    for i in 0u64..n {
+        let j = (i + 1u64) % n
+        let a = (base + i) * 3u64
+        let b = (base + j) * 3u64
+        nrm[0] = nrm[0] + (xyz[a + 1u64] - xyz[b + 1u64]) * (xyz[a + 2u64] + xyz[b + 2u64])
+        nrm[1] = nrm[1] + (xyz[a + 2u64] - xyz[b + 2u64]) * (xyz[a] + xyz[b])
+        nrm[2] = nrm[2] + (xyz[a] - xyz[b]) * (xyz[a + 1u64] + xyz[b + 1u64])
+    }
+    let w = v3_norm(nrm)
+    let r = if abs_f(w[2]) < 0.9f32 { [0.0f32, 0.0f32, 1.0f32] } else { [1.0f32, 0.0f32, 0.0f32] }
+    let u = v3_norm(v3_cross(r, w))
+    let v = v3_cross(w, u)
+    let px: Vec<f32> = []
+    let py: Vec<f32> = []
+    for i in 0u64..n {
+        let p = [xyz[(base + i) * 3u64], xyz[(base + i) * 3u64 + 1u64], xyz[(base + i) * 3u64 + 2u64]]
+        px.push(v3_dot(p, u))
+        py.push(v3_dot(p, v))
+    }
+    let loc = triangulate_2d(px, py)
+    let out: Vec<u32> = []
+    for k in loc {
+        out.push((base + k.to_u64()).to_u32())
+    }
+    out
+}
+
+pub fn loft_rings(s: baku.Scene, name: str, rings: [f32], n: u64, caps: bool, smooth_deg: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let m = rings.len() / (3u64 * n)
+    let xyz: Vec<f32> = []
+    for v in rings { xyz.push(v) }
+    let idx: Vec<u32> = []
+    for k in 0u64..(m - 1u64) {
+        for j in 0u64..n {
+            let j2 = (j + 1u64) % n
+            let a = (k * n + j).to_u32()
+            let b = (k * n + j2).to_u32()
+            let c = ((k + 1u64) * n + j2).to_u32()
+            let d = ((k + 1u64) * n + j).to_u32()
+            idx.push(a)
+            idx.push(b)
+            idx.push(c)
+            idx.push(a)
+            idx.push(c)
+            idx.push(d)
+        }
+    }
+    if caps {
+        for t in cap_tris(xyz, 0u64, n) { idx.push(t) }
+        for t in cap_tris(xyz, (m - 1u64) * n, n) { idx.push(t) }
+    }
+    let o = s.mesh(name, xyz, idx)?.merge_by_distance(0.00001)?
+    let _ = o.recalc_normals(false)?
+    let _ = if smooth_deg > 0.5f32 { o.smooth(smooth_deg)? } else { o.flat()? }
+    let _ = o.mat(mat)?
+    tag_obj_uniform(o, reg)?
+}
+
+pub fn lathe_y(s: baku.Scene, name: str, ry: [f32], n: u64, phase: f32, smooth_deg: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let m = ry.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..m {
+        let r = max_f(ry[k * 2u64], 0.00005f32)
+        let y = ry[k * 2u64 + 1u64]
+        for i in 0u64..n {
+            let a = phase + tau() * i.to_f32() / n.to_f32()
+            rings.push(r * std.f32.cos(a))
+            rings.push(y)
+            rings.push(r * std.f32.sin(a))
+        }
+    }
+    loft_rings(s, name, rings, n, true, smooth_deg, mat, reg)?
+}
+
+pub fn lathe_z(s: baku.Scene, name: str, rz: [f32], n: u64, phase: f32, smooth_deg: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let m = rz.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..m {
+        let r = max_f(rz[k * 2u64], 0.00005f32)
+        let z = rz[k * 2u64 + 1u64]
+        for i in 0u64..n {
+            let a = phase + tau() * i.to_f32() / n.to_f32()
+            rings.push(r * std.f32.cos(a))
+            rings.push(r * std.f32.sin(a))
+            rings.push(z)
+        }
+    }
+    loft_rings(s, name, rings, n, true, smooth_deg, mat, reg)?
+}
+
+pub fn hollow_tube_x(s: baku.Scene, name: str, r_out: f32, r_in: f32, x0: f32, x1: f32, n: u64, smooth_deg: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let bev = min_f(0.002f32, (r_out - r_in) * 0.4f32)
+    let prof: Vec<f32> = [
+        r_in, x0,
+        r_out - bev, x0,
+        r_out, x0 + bev,
+        r_out, x1 - bev,
+        r_out - bev, x1,
+        r_in, x1,
+        r_in, x0,
+    ]
+    let m = prof.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..m {
+        let r = prof[k * 2u64]
+        let x = prof[k * 2u64 + 1u64]
+        for i in 0u64..n {
+            let a = tau() * i.to_f32() / n.to_f32()
+            rings.push(x)
+            rings.push(r * std.f32.cos(a))
+            rings.push(r * std.f32.sin(a))
+        }
+    }
+    loft_rings(s, name, rings, n, false, smooth_deg, mat, reg)?
+}
+
+pub fn hollow_tube_y(s: baku.Scene, name: str, r_out: f32, r_in: f32, y0: f32, y1: f32, n: u64, smooth_deg: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let bev = min_f(0.0025f32, (r_out - r_in) * 0.4f32)
+    let prof: Vec<f32> = [
+        r_in, y0,
+        r_out - bev, y0,
+        r_out, y0 + bev,
+        r_out, y1 - bev,
+        r_out - bev, y1,
+        r_in, y1,
+        r_in, y0,
+    ]
+    let m = prof.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..m {
+        let r = prof[k * 2u64]
+        let y = prof[k * 2u64 + 1u64]
+        for i in 0u64..n {
+            let a = tau() * i.to_f32() / n.to_f32()
+            rings.push(r * std.f32.cos(a))
+            rings.push(y)
+            rings.push(r * std.f32.sin(a))
+        }
+    }
+    loft_rings(s, name, rings, n, false, smooth_deg, mat, reg)?
+}
+
+pub fn hollow_tube_z(s: baku.Scene, name: str, r_out: f32, r_in: f32, z0: f32, z1: f32, n: u64, smooth_deg: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let bev = min_f(0.0025f32, (r_out - r_in) * 0.4f32)
+    let prof: Vec<f32> = [
+        r_in, z0,
+        r_out - bev, z0,
+        r_out, z0 + bev,
+        r_out, z1 - bev,
+        r_out - bev, z1,
+        r_in, z1,
+        r_in, z0,
+    ]
+    let m = prof.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..m {
+        let r = prof[k * 2u64]
+        let z = prof[k * 2u64 + 1u64]
+        for i in 0u64..n {
+            let a = tau() * i.to_f32() / n.to_f32()
+            rings.push(r * std.f32.cos(a))
+            rings.push(r * std.f32.sin(a))
+            rings.push(z)
+        }
+    }
+    loft_rings(s, name, rings, n, false, smooth_deg, mat, reg)?
+}
+
+pub fn closed_glass_capsule_z(s: baku.Scene, name: str, rx: f32, ry: f32, z0: f32, z1: f32, wall: f32, n: u64, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let dome = min_f(rx, ry) * 0.35f32
+    let zm0 = z0 + dome
+    let zm1 = z1 - dome
+    let out_prof: Vec<f32> = [
+        0.58, z0,
+        0.86, z0 + dome * 0.35f32,
+        0.98, z0 + dome * 0.78f32,
+        1.00, zm0,
+        1.00, zm1,
+        0.98, z1 - dome * 0.78f32,
+        0.86, z1 - dome * 0.35f32,
+        0.58, z1,
+    ]
+    let m = out_prof.len() / 2u64
+    let rings: Vec<f32> = []
+    for k in 0u64..m {
+        let sc = out_prof[k * 2u64]
+        let z = out_prof[k * 2u64 + 1u64]
+        for i in 0u64..n {
+            let a = tau() * i.to_f32() / n.to_f32()
+            rings.push(rx * sc * std.f32.cos(a))
+            rings.push(ry * sc * std.f32.sin(a))
+            rings.push(z)
+        }
+    }
+    let rx_in = max_f(rx - wall, 0.01f32)
+    let ry_in = max_f(ry - wall, 0.01f32)
+    for rk in 0u64..m {
+        let k = m - 1u64 - rk
+        let sc = out_prof[k * 2u64]
+        let z = out_prof[k * 2u64 + 1u64]
+        let zi = clamp01((z - z0) / max_f(z1 - z0, 0.001f32))
+        let z_adj = z0 + wall + zi * max_f((z1 - z0) - 2.0f32 * wall, 0.005f32)
+        for i in 0u64..n {
+            let a = tau() * i.to_f32() / n.to_f32()
+            rings.push(rx_in * sc * std.f32.cos(a))
+            rings.push(ry_in * sc * std.f32.sin(a))
+            rings.push(z_adj)
+        }
+    }
+    for i in 0u64..n {
+        let a = tau() * i.to_f32() / n.to_f32()
+        rings.push(rx * 0.58f32 * std.f32.cos(a))
+        rings.push(ry * 0.58f32 * std.f32.sin(a))
+        rings.push(z0)
+    }
+    loft_rings(s, name, rings, n, false, 45.0f32, mat, reg)?
+}
+
+pub fn oct_ring_y(cx: f32, y: f32, cz: f32, hx: f32, hz: f32, ch: f32) -> Vec<f32> {
+    let c = min_f(ch, min_f(hx, hz) * 0.85f32)
+    [
+        cx - hx + c, y, cz - hz,
+        cx + hx - c, y, cz - hz,
+        cx + hx,     y, cz - hz + c,
+        cx + hx,     y, cz + hz - c,
+        cx + hx - c, y, cz + hz,
+        cx - hx + c, y, cz + hz,
+        cx - hx,     y, cz + hz - c,
+        cx - hx,     y, cz - hz + c,
+    ]
+}
+
+pub fn oct_ring_z(cx: f32, cy: f32, z: f32, hx: f32, hy: f32, ch: f32) -> Vec<f32> {
+    let c = min_f(ch, min_f(hx, hy) * 0.85f32)
+    [
+        cx - hx + c, cy - hy,     z,
+        cx + hx - c, cy - hy,     z,
+        cx + hx,     cy - hy + c, z,
+        cx + hx,     cy + hy - c, z,
+        cx + hx - c, cy + hy,     z,
+        cx - hx + c, cy + hy,     z,
+        cx - hx,     cy + hy - c, z,
+        cx - hx,     cy - hy + c, z,
+    ]
+}
+
+pub fn sweep_profile(s: baku.Scene, name: str, path: [f32], ups: [f32], section: [f32], scales: [f32], smooth_deg: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let np = path.len() / 3u64
+    let ns = section.len() / 2u64
+    let rings: Vec<f32> = []
+    for i in 0u64..np {
+        let i0 = if i == 0u64 { 0u64 } else { i - 1u64 }
+        let i1 = if i == np - 1u64 { i } else { i + 1u64 }
+        let t = v3_norm([
+            path[i1 * 3u64] - path[i0 * 3u64],
+            path[i1 * 3u64 + 1u64] - path[i0 * 3u64 + 1u64],
+            path[i1 * 3u64 + 2u64] - path[i0 * 3u64 + 2u64],
+        ])
+        let up = [ups[i * 3u64], ups[i * 3u64 + 1u64], ups[i * 3u64 + 2u64]]
+        let side = v3_norm(v3_cross(t, up))
+        let nrm = v3_cross(side, t)
+        let sc = scales[i]
+        for k in 0u64..ns {
+            let su = section[k * 2u64] * sc
+            let sv = section[k * 2u64 + 1u64] * sc
+            for c in 0u64..3u64 {
+                rings.push(path[i * 3u64 + c] + side[c] * su + nrm[c] * sv)
+            }
+        }
+    }
+    loft_rings(s, name, rings, ns, true, smooth_deg, mat, reg)?
+}
+
+pub fn make_box(s: baku.Scene, name: str, sx: f32, sy: f32, sz: f32, x: f32, y: f32, z: f32, bev: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.box(name, sx, sy, sz)?.at(x, y, z)?
+    if bev > 0.0002f32 {
+        let _ = o.bevel(bev, 1)?
+    }
+    let _ = o.smooth(35.0)?.mat(mat)?
+    tag_obj_uniform(o, reg)?
+}
+
+pub fn make_cyl_z(s: baku.Scene, name: str, r: f32, h: f32, segs: u32, x: f32, y: f32, z: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.cylinder(name, r, h, segs)?.at(x, y, z)?.smooth(38.0)?.mat(mat)?
+    tag_obj_uniform(o, reg)?
+}
+
+pub fn make_cyl_y(s: baku.Scene, name: str, r: f32, h: f32, segs: u32, x: f32, y: f32, z: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.cylinder(name, r, h, segs)?.rot(pi() * 0.5f32, 0.0, 0.0)?.at(x, y, z)?.smooth(38.0)?.mat(mat)?
+    tag_obj_uniform(o, reg)?
+}
+
+pub fn make_cyl_x(s: baku.Scene, name: str, r: f32, h: f32, segs: u32, x: f32, y: f32, z: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.cylinder(name, r, h, segs)?.rot(0.0, pi() * 0.5f32, 0.0)?.at(x, y, z)?.smooth(38.0)?.mat(mat)?
+    tag_obj_uniform(o, reg)?
+}
+
+pub fn make_sphere(s: baku.Scene, name: str, r: f32, segs: u32, x: f32, y: f32, z: f32, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.sphere(name, r, segs)?.at(x, y, z)?.smooth(45.0)?.mat(mat)?
+    tag_obj_uniform(o, reg)?
+}
+
+pub fn make_limb_tube(s: baku.Scene, name: str, p0: [f32; 3], p1: [f32; 3], r0: f32, r1: f32, segs: u64, mat: baku.Mat, reg: u32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let dir = v3_norm(v3_sub(p1, p0))
+    let ref_v = if abs_f(dir[1]) < 0.85f32 { [0.0f32, 1.0f32, 0.0f32] } else { [1.0f32, 0.0f32, 0.0f32] }
+    let u = v3_norm(v3_cross(dir, ref_v))
+    let v = v3_cross(dir, u)
+    let rings: Vec<f32> = []
+    let ts: [f32; 4] = [0.0, 0.15, 0.85, 1.0]
+    let rs: [f32; 4] = [r0 * 0.92f32, r0, r1, r1 * 0.92f32]
+    for k in 0u64..4u64 {
+        let t = ts[k]
+        let c = v3_add(p0, v3_scale(v3_sub(p1, p0), t))
+        let rad = rs[k]
+        for i in 0u64..segs {
+            let a = tau() * i.to_f32() / segs.to_f32()
+            let ca = std.f32.cos(a) * rad
+            let sa = std.f32.sin(a) * rad
+            rings.push(c[0] + u[0] * ca + v[0] * sa)
+            rings.push(c[1] + u[1] * ca + v[1] * sa)
+            rings.push(c[2] + u[2] * ca + v[2] * sa)
+        }
+    }
+    loft_rings(s, name, rings, segs, true, 42.0f32, mat, reg)?
+}
+
+pub fn join_parts(root: baku.Obj, parts: Vec<baku.Obj>) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    if parts.len() > 0u64 {
+        let _ = root.join(parts)?
+    }
+    root
+}

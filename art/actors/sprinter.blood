@@ -1,0 +1,385 @@
+use baku;
+
+pub const REG_PELVIS: u32 = 1u32;
+pub const REG_TORSO: u32 = 2u32;
+pub const REG_HEAD: u32 = 3u32;
+pub const REG_ARM_L: u32 = 4u32;
+pub const REG_FOREARM_L: u32 = 5u32;
+pub const REG_ARM_R: u32 = 6u32;
+pub const REG_FOREARM_R: u32 = 7u32;
+pub const REG_THIGH_L: u32 = 8u32;
+pub const REG_BLADE_L: u32 = 9u32;
+pub const REG_THIGH_R: u32 = 10u32;
+pub const REG_BLADE_R: u32 = 11u32;
+pub const REG_WEAPON: u32 = 12u32;
+
+fn make_sprinter_stripe_stamp(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let st = stamp_new(512u64, -0.36f32, 0.48f32, 0.36f32, 1.56f32)
+    stamp_line(mut st, 2u32, -0.22f32, 0.72f32, -0.07f32, 0.76f32, 0.014f32)
+    stamp_line(mut st, 2u32, -0.22f32, 0.66f32, -0.07f32, 0.70f32, 0.014f32)
+    stamp_line(mut st, 2u32,  0.07f32, 0.76f32,  0.22f32, 0.72f32, 0.014f32)
+    stamp_line(mut st, 2u32,  0.07f32, 0.70f32,  0.22f32, 0.66f32, 0.014f32)
+    stamp_line(mut st, 2u32, -0.28f32, 1.43f32, -0.17f32, 1.47f32, 0.015f32)
+    stamp_line(mut st, 2u32,  0.17f32, 1.47f32,  0.28f32, 1.43f32, 0.015f32)
+    stamp_line(mut st, 0u32, -0.14f32, 0.89f32,  0.14f32, 0.89f32, 0.004f32)
+    stamp_line(mut st, 0u32,  0.00f32, 0.84f32,  0.00f32, 0.96f32, 0.004f32)
+    stamp_to_image(s, st, "SprinterStripeStamp")?
+}
+
+fn add_sprint_blade(
+    s: baku.Scene,
+    side: f32,
+    tag: str,
+    carbon: baku.Mat,
+    tarmac: baku.Mat,
+    ceramic: baku.Mat,
+    crimson: baku.Mat,
+    reg: u32,
+) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let cx = side * 0.140f32
+
+    let sock = make_box(s, "ShinSocket_${tag}", 0.068, 0.088, 0.112, cx, 0.044, 0.435, 0.008, ceramic, reg)?
+    let _ = sock.rot(-0.22, 0.0, 0.0)?
+    out.push(sock)
+
+    let bolt = make_cyl_x(s, "KneeBolt_${tag}", 0.018, 0.078, 12u32, cx, 0.055, 0.480, crimson, reg)?
+    out.push(bolt)
+
+    let path: Vec<f32> = [
+        cx,  0.040, 0.420,
+        cx,  0.005, 0.360,
+        cx, -0.048, 0.295,
+        cx, -0.088, 0.225,
+        cx, -0.095, 0.155,
+        cx, -0.075, 0.095,
+        cx, -0.028, 0.044,
+        cx,  0.040, 0.020,
+        cx,  0.115, 0.018,
+        cx,  0.172, 0.026,
+    ]
+    let ups: Vec<f32> = [
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+    ]
+    let sec: Vec<f32> = [
+        -0.012, -0.026,
+         0.012, -0.026,
+         0.015,  0.000,
+         0.012,  0.026,
+        -0.012,  0.026,
+        -0.015,  0.000,
+    ]
+    let scales: Vec<f32> = [1.15, 1.08, 1.02, 0.98, 0.95, 0.95, 0.98, 1.05, 1.00, 0.78]
+    let blade = sweep_profile(s, "CarbonBlade_${tag}", path, ups, sec, scales, 38.0f32, carbon, reg)?
+    out.push(blade)
+
+    let sole = make_box(s, "BladeSole_${tag}", 0.060, 0.135, 0.016, cx, 0.072, 0.008, 0.003, tarmac, reg)?
+    out.push(sole)
+
+    out
+}
+
+fn add_compact_launcher(
+    s: baku.Scene,
+    ceramic: baku.Mat,
+    tarmac: baku.Mat,
+    gun: baku.Mat,
+    crimson: baku.Mat,
+    plasma: baku.Mat,
+    glass_m: baku.Mat,
+) -> (Vec<baku.Obj>, baku.Obj) needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let ox = 0.145f32
+    let oy = 0.255f32
+    let oz = 0.985f32
+    let reg = REG_WEAPON
+
+    let sh_rings: Vec<f32> = []
+    for v in oct_ring_y(ox, oy - 0.140, oz, 0.046, 0.050, 0.015) { sh_rings.push(v) }
+    for v in oct_ring_y(ox, oy + 0.050, oz, 0.050, 0.052, 0.016) { sh_rings.push(v) }
+    let shroud = loft_rings(s, "WepShroud", sh_rings, 8u64, true, 24.0f32, ceramic, reg)?
+    out.push(shroud)
+
+    let stripe_l = make_box(s, "WepStripeL", 0.008, 0.115, 0.022, ox - 0.049, oy - 0.045, oz + 0.014, 0.001, crimson, reg)?
+    let stripe_r = make_box(s, "WepStripeR", 0.008, 0.115, 0.022, ox + 0.049, oy - 0.045, oz + 0.014, 0.001, crimson, reg)?
+    out.push(stripe_l)
+    out.push(stripe_r)
+
+    let rear = make_cyl_y(s, "WepRear", 0.038, 0.085, 12u32, ox, oy - 0.180, oz, tarmac, reg)?
+    out.push(rear)
+
+    let mid_col = make_cyl_y(s, "WepMidCollar", 0.055, 0.038, 14u32, ox, oy + 0.068, oz, tarmac, reg)?
+    out.push(mid_col)
+
+    let blood = make_cyl_y(s, "WepBloodCore", 0.042, 0.156, 14u32, ox, oy + 0.164, oz - 0.004, plasma, reg)?
+    out.push(blood)
+
+    let front_col = hollow_tube_y(s, "WepFrontCollar", 0.056, 0.040, oy + 0.242, oy + 0.270, 14u64, 30.0f32, ceramic, reg)?
+    let _ = front_col.move_by(ox, 0.0, oz)?
+    out.push(front_col)
+
+    let muzzle = hollow_tube_y(s, "WepMuzzle", 0.060, 0.038, oy + 0.268, oy + 0.340, 14u64, 32.0f32, tarmac, reg)?
+    let _ = muzzle.move_by(ox, 0.0, oz)?
+    out.push(muzzle)
+
+    let top_rail = make_box(s, "WepTopRail", 0.032, 0.175, 0.016, ox, oy - 0.045, oz + 0.058, 0.002, tarmac, reg)?
+    out.push(top_rail)
+
+    let gauge = make_cyl_x(s, "WepGauge", 0.026, 0.026, 12u32, ox - 0.056, oy - 0.010, oz - 0.002, gun, reg)?
+    out.push(gauge)
+
+    let grip = make_box(s, "WepGrip", 0.032, 0.042, 0.095, ox, oy - 0.055, oz - 0.075, 0.004, tarmac, reg)?
+    let _ = grip.rot(-0.30, 0.0, 0.0)?
+    out.push(grip)
+
+    let fore_cradle = make_box(s, "WepCradle", 0.046, 0.175, 0.022, ox, oy + 0.165, oz - 0.055, 0.003, tarmac, reg)?
+    out.push(fore_cradle)
+
+    let wep_glass = hollow_tube_y(s, "WepGlass", 0.052, 0.046, oy + 0.084, oy + 0.244, 16u64, 42.0f32, glass_m, reg)?
+    let _ = wep_glass.move_by(ox, 0.0, oz)?
+
+    (out, wep_glass)
+}
+
+pub fn build_sprinter(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let stripe_img = make_sprinter_stripe_stamp(s)?
+    let ceramic_ov: Vec<DecalOverlay> = [
+        DecalOverlay { img: stripe_img, au: 0u32, av: 2u32, u0: -0.36f32, v0: 0.48f32, u1: 0.36f32, v1: 1.56f32, hemi: 0.0f32 },
+    ]
+    let ceramic = mat_ceramic(s, "SprinterCeramic", ceramic_ov)?
+    let mid = mat_concrete_mid(s, "SprinterMid")?
+    let tarmac = mat_tarmac(s, "SprinterTarmac")?
+    let carbon = mat_carbon_blade(s, "SprinterCarbon")?
+    let gun = mat_gunmetal(s, "SprinterGunmetal")?
+    let crimson = mat_crimson_shell(s, "SprinterCrimson")?
+    let plasma = mat_blood_plasma(s, "SprinterBloodCore", 3.1)?
+    let optic = mat_optic_lens(s, "SprinterOptic")?
+    let glass_m = mat_glass_shell(s, "SprinterGlassMat")?
+
+    let pel_rings: Vec<f32> = []
+    for v in oct_ring_z(0.0, 0.0, 0.842, 0.112, 0.078, 0.024) { pel_rings.push(v) }
+    for v in oct_ring_z(0.0, 0.0, 0.900, 0.122, 0.084, 0.026) { pel_rings.push(v) }
+    for v in oct_ring_z(0.0, 0.0, 0.958, 0.114, 0.080, 0.024) { pel_rings.push(v) }
+    let root = loft_rings(s, "PelvisCore", pel_rings, 8u64, true, 26.0f32, ceramic.mat, REG_PELVIS)?
+    let parts: Vec<baku.Obj> = []
+
+    let pelvis_bot = make_box(s, "PelvisSub", 0.135, 0.140, 0.075, 0.0, 0.005, 0.835, 0.008, tarmac.mat, REG_PELVIS)?
+    parts.push(pelvis_bot)
+    let waist_piston = make_cyl_z(s, "WaistCore", 0.072, 0.110, 14u32, 0.0, -0.005, 0.975, tarmac.mat, REG_PELVIS)?
+    parts.push(waist_piston)
+
+    let tank_base = lathe_z(s, "TankBaseClamp", [
+        0.002, 0.995,
+        0.138, 0.995,
+        0.156, 1.012,
+        0.156, 1.042,
+        0.144, 1.052,
+        0.002, 1.052,
+    ], 18u64, 0.0f32, 34.0f32, tarmac.mat, REG_TORSO)?
+    let _ = tank_base.scale(1.0, 0.82, 1.0)?
+    parts.push(tank_base)
+
+    let tank_base_trim = lathe_z(s, "TankBaseCeramic", [
+        0.154, 1.016,
+        0.162, 1.022,
+        0.162, 1.036,
+        0.154, 1.042,
+    ], 18u64, 0.0f32, 28.0f32, ceramic.mat, REG_TORSO)?
+    let _ = tank_base_trim.scale(1.0, 0.82, 1.0)?
+    parts.push(tank_base_trim)
+
+    let blood_tank = lathe_z(s, "TorsoBloodCore", [
+        0.002, 1.045,
+        0.128, 1.048,
+        0.136, 1.072,
+        0.136, 1.326,
+        0.124, 1.342,
+        0.088, 1.348,
+        0.002, 1.344,
+    ], 20u64, 0.0f32, 42.0f32, plasma.mat, REG_TORSO)?
+    let _ = blood_tank.scale(1.0, 0.79, 1.0)?
+    parts.push(blood_tank)
+
+    let blood_spine = make_cyl_z(s, "TorsoCoreColumn", 0.026, 0.380, 10u32, 0.0, -0.025, 1.240, gun.mat, REG_TORSO)?
+    parts.push(blood_spine)
+
+    let rib_l = make_box(s, "TorsoRibL", 0.032, 0.052, 0.395, -0.152, -0.008, 1.235, 0.005, tarmac.mat, REG_TORSO)?
+    let rib_r = make_box(s, "TorsoRibR", 0.032, 0.052, 0.395,  0.152, -0.008, 1.235, 0.005, tarmac.mat, REG_TORSO)?
+    let back_spine = make_box(s, "TorsoBackSpine", 0.105, 0.048, 0.405, 0.0, -0.126, 1.238, 0.008, ceramic.mat, REG_TORSO)?
+    parts.push(rib_l)
+    parts.push(rib_r)
+    parts.push(back_spine)
+
+    let yoke_rings: Vec<f32> = []
+    for v in oct_ring_z(0.0, -0.005, 1.405, 0.168, 0.128, 0.040) { yoke_rings.push(v) }
+    for v in oct_ring_z(0.0, -0.005, 1.455, 0.215, 0.135, 0.044) { yoke_rings.push(v) }
+    for v in oct_ring_z(0.0, -0.005, 1.500, 0.185, 0.118, 0.038) { yoke_rings.push(v) }
+    let yoke = loft_rings(s, "ShoulderYoke", yoke_rings, 8u64, true, 26.0f32, ceramic.mat, REG_TORSO)?
+    parts.push(yoke)
+
+    let collar_ring = lathe_z(s, "NeckCollar", [
+        0.072, 1.495,
+        0.095, 1.502,
+        0.092, 1.522,
+        0.068, 1.528,
+    ], 14u64, 0.0f32, 30.0f32, tarmac.mat, REG_TORSO)?
+    parts.push(collar_ring)
+
+    let valve_can = make_cyl_z(s, "BackValveCan", 0.034, 0.145, 12u32, -0.105, -0.145, 1.455, ceramic.mat, REG_TORSO)?
+    let valve_cap = make_cyl_z(s, "BackValveCap", 0.036, 0.028, 12u32, -0.105, -0.145, 1.535, crimson.mat, REG_TORSO)?
+    let hose = make_limb_tube(s, "ArterialHose", [-0.105, -0.145, 1.525], [-0.055, -0.095, 1.425], 0.014, 0.014, 8u64, crimson.mat, REG_TORSO)?
+    parts.push(valve_can)
+    parts.push(valve_cap)
+    parts.push(hose)
+
+    let neck = make_cyl_z(s, "NeckPiston", 0.044, 0.095, 12u32, 0.0, 0.005, 1.545, tarmac.mat, REG_HEAD)?
+    parts.push(neck)
+
+    let head_box = make_box(s, "HeadShell", 0.172, 0.195, 0.180, 0.0, 0.012, 1.660, 0.024, ceramic.mat, REG_HEAD)?
+    parts.push(head_box)
+
+    let head_visor = make_box(s, "HeadFaceplate", 0.132, 0.036, 0.118, 0.0, 0.100, 1.655, 0.008, tarmac.mat, REG_HEAD)?
+    parts.push(head_visor)
+
+    let lens_bezel = make_cyl_y(s, "CyclopsBezel", 0.044, 0.034, 16u32, 0.016, 0.116, 1.658, gun.mat, REG_HEAD)?
+    let lens_core = make_cyl_y(s, "CyclopsLens", 0.032, 0.014, 16u32, 0.016, 0.130, 1.658, optic.mat, REG_HEAD)?
+    let sub_sensor = make_cyl_y(s, "SubSensor", 0.013, 0.022, 10u32, -0.044, 0.114, 1.676, crimson.mat, REG_HEAD)?
+    parts.push(lens_bezel)
+    parts.push(lens_core)
+    parts.push(sub_sensor)
+
+    let ear_l = make_cyl_x(s, "HeadEarL", 0.038, 0.028, 12u32, -0.092, -0.005, 1.660, tarmac.mat, REG_HEAD)?
+    let ear_r = make_cyl_x(s, "HeadEarR", 0.038, 0.028, 12u32,  0.092, -0.005, 1.660, tarmac.mat, REG_HEAD)?
+    let head_fin = make_box(s, "HeadCrest", 0.028, 0.125, 0.024, 0.0, -0.015, 1.738, 0.004, tarmac.mat, REG_HEAD)?
+    parts.push(ear_l)
+    parts.push(ear_r)
+    parts.push(head_fin)
+
+    let sides: [f32; 2] = [-1.0f32, 1.0f32]
+    for si in 0u64..2u64 {
+        let sd = sides[si]
+        let tag = if sd < 0.0f32 { "L" } else { "R" }
+        let r_arm = if sd < 0.0f32 { REG_ARM_L } else { REG_ARM_R }
+        let r_fa = if sd < 0.0f32 { REG_FOREARM_L } else { REG_FOREARM_R }
+        let r_th = if sd < 0.0f32 { REG_THIGH_L } else { REG_THIGH_R }
+        let r_bl = if sd < 0.0f32 { REG_BLADE_L } else { REG_BLADE_R }
+
+        let sh_ball = make_sphere(s, "ShoulderHub_${tag}", 0.056, 10u32, sd * 0.235, 0.0, 1.400, tarmac.mat, r_arm)?
+        let sh_pad = make_box(s, "ShoulderArmor_${tag}", 0.088, 0.118, 0.122, sd * 0.258, 0.0, 1.418, 0.016, ceramic.mat, r_arm)?
+        let sh_cap = make_cyl_x(s, "ShoulderCap_${tag}", 0.028, 0.024, 10u32, sd * 0.302, 0.0, 1.412, tarmac.mat, r_arm)?
+        parts.push(sh_ball)
+        parts.push(sh_pad)
+        parts.push(sh_cap)
+
+        let p_sh = [sd * 0.248f32, 0.000f32, 1.385f32]
+        let p_el = if sd > 0.0f32 {
+            [0.275f32, 0.045f32, 1.150f32]
+        } else {
+            [-0.245f32, 0.115f32, 1.140f32]
+        }
+        let up_arm = make_limb_tube(s, "UpperArm_${tag}", p_sh, p_el, 0.038, 0.034, 10u64, tarmac.mat, r_arm)?
+        let up_guard = make_limb_tube(s, "UpperArmArmor_${tag}", v3_add(v3_scale(p_sh, 0.80), v3_scale(p_el, 0.20)), v3_add(v3_scale(p_sh, 0.20), v3_scale(p_el, 0.80)), 0.046, 0.042, 10u64, ceramic.mat, r_arm)?
+        let el_joint = make_sphere(s, "ElbowJoint_${tag}", 0.040, 10u32, p_el[0], p_el[1], p_el[2], gun.mat, r_fa)?
+        parts.push(up_arm)
+        parts.push(up_guard)
+        parts.push(el_joint)
+
+        let p_hand = if sd > 0.0f32 {
+            [0.160f32, 0.205f32, 0.922f32]
+        } else {
+            [0.118f32, 0.395f32, 0.930f32]
+        }
+        let fa_core = make_limb_tube(s, "ForearmCore_${tag}", p_el, p_hand, 0.032, 0.026, 10u64, tarmac.mat, r_fa)?
+        let p_fa_mid = v3_add(v3_scale(p_el, 0.78f32), v3_scale(p_hand, 0.22f32))
+        let p_fa_end = v3_add(v3_scale(p_el, 0.16f32), v3_scale(p_hand, 0.84f32))
+        let fa_armor = make_limb_tube(s, "ForearmArmor_${tag}", p_fa_mid, p_fa_end, 0.044, 0.036, 10u64, ceramic.mat, r_fa)?
+        let hand_box = make_box(s, "Hand_${tag}", 0.054, 0.064, 0.050, p_hand[0], p_hand[1], p_hand[2], 0.008, tarmac.mat, r_fa)?
+        parts.push(fa_core)
+        parts.push(fa_armor)
+        parts.push(hand_box)
+
+        let hip_joint = make_sphere(s, "HipJoint_${tag}", 0.052, 10u32, sd * 0.120, 0.0, 0.875, tarmac.mat, r_th)?
+        let p_hip = [sd * 0.122f32, 0.000f32, 0.865f32]
+        let p_knee = [sd * 0.140f32, 0.055f32, 0.480f32]
+        let th_piston = make_limb_tube(s, "ThighPiston_${tag}", p_hip, p_knee, 0.044, 0.038, 10u64, tarmac.mat, r_th)?
+        let p_th0 = [sd * 0.130f32, 0.008f32, 0.835f32]
+        let p_th1 = [sd * 0.144f32, 0.048f32, 0.535f32]
+        let th_armor = make_limb_tube(s, "ThighArmor_${tag}", p_th0, p_th1, 0.072, 0.054, 10u64, ceramic.mat, r_th)?
+        let th_fin = make_box(s, "ThighFin_${tag}", 0.032, 0.095, 0.245, sd * 0.168, 0.025, 0.695, 0.006, mid.mat, r_th)?
+        let knee_hub = make_cyl_x(s, "KneeHub_${tag}", 0.048, 0.092, 12u32, p_knee[0], p_knee[1], p_knee[2], tarmac.mat, r_bl)?
+        parts.push(hip_joint)
+        parts.push(th_piston)
+        parts.push(th_armor)
+        parts.push(th_fin)
+        parts.push(knee_hub)
+
+        let blade_parts = add_sprint_blade(s, sd, tag, carbon.mat, tarmac.mat, ceramic.mat, crimson.mat, r_bl)?
+        for bp in blade_parts { parts.push(bp) }
+    }
+
+    let (wep_parts, wep_glass) = add_compact_launcher(s, ceramic.mat, tarmac.mat, gun.mat, crimson.mat, plasma.mat, glass_m)?
+    for wp in wep_parts { parts.push(wp) }
+
+    let body = join_parts(root, parts)?
+
+    let torso_glass = closed_glass_capsule_z(s, "SprinterGlass", 0.150, 0.118, 1.032, 1.430, 0.008, 20u64, glass_m, REG_TORSO)?
+    let glass = join_parts(torso_glass, [wep_glass])?
+
+    let mats: Vec<RichMat> = [ceramic, mid, tarmac, carbon, gun, crimson, plasma, optic]
+    finish_actor_piece(s, body, .Some(glass), mats, "sprinter")?
+}
+
+pub fn export_sprinter_statics(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_blend("build/art/sprinter-uv.blend")?
+    let pbr_mat = build_baked_pbr_mat(s, "sprinter", true, 0.78)?
+    for o in s.scene_objects()? {
+        if o.kind()? == .Mesh {
+            let _ = o.uv_set_active("UVMap")?
+            let _ = o.uv_set_active_render("UVMap")?
+            let _ = o.clear_materials()?
+            let _ = o.mat(pbr_mat)?
+        }
+    }
+    let _ = s.export_asset_ex("build/art/sprinter-body-static.glb", baku.ExportOptions {
+        animations: false,
+        vertex_colors: .Active,
+        all_vertex_colors: false,
+        draco: false,
+        selected_only: false,
+    })?
+
+    for o in s.scene_objects()? {
+        let _ = s.object_remove(o)?
+    }
+    let _ = s.import_blend("build/art/sprinter.blend")?
+    let glass_mat = mat_glass_shell(s, "SprinterGlassExport")?
+    for o in s.scene_objects()? {
+        if o.kind()? == .Mesh {
+            let nm = o.name()?
+            if nm.contains("Glass") {
+                let _ = o.clear_materials()?
+                let _ = o.mat(glass_mat)?
+            } else {
+                let _ = s.object_remove(o)?
+            }
+        } else {
+            let _ = s.object_remove(o)?
+        }
+    }
+    let _ = s.export_asset_ex("build/art/sprinter-glass-static.glb", baku.ExportOptions {
+        animations: false,
+        vertex_colors: .Active,
+        all_vertex_colors: false,
+        draco: false,
+        selected_only: false,
+    })?
+}

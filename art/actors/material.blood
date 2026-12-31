@@ -1,0 +1,397 @@
+use baku;
+
+pub struct DecalOverlay {
+    pub img: baku.Image
+    pub au: u32 = 1u32
+    pub av: u32 = 2u32
+    pub u0: f32
+    pub v0: f32
+    pub u1: f32
+    pub v1: f32
+    pub hemi: f32 = 0.0
+}
+
+pub struct ActorMatSpec {
+    pub name: str
+    pub base_col: [f32; 3]
+    pub var_col: [f32; 3]
+    pub cavity_col: [f32; 3] = [0.045, 0.050, 0.058]
+    pub ink_col: [f32; 3] = [0.015, 0.017, 0.021]
+    pub accent_col: [f32; 3] = [0.715, 0.012, 0.010]
+    pub metallic: f32 = 0.0
+    pub rough_min: f32 = 0.42
+    pub rough_max: f32 = 0.58
+    pub ao_dist: f32 = 0.08
+    pub ao_strength: f32 = 0.90
+    pub edge_radius: f32 = 0.0045
+    pub edge_ink: f32 = 0.65
+    pub edge_hi: f32 = 0.0
+    pub edge_hi_col: [f32; 3] = [0.95, 0.94, 0.91]
+    pub noise_scale: f32 = 24.0
+    pub bump_strength: f32 = 0.14
+    pub bump_dist: f32 = 0.0025
+    pub emit_col: [f32; 3] = [0.0, 0.0, 0.0]
+    pub emit_strength: f32 = 0.0
+    pub coat: f32 = 0.0
+    pub overlays: Vec<DecalOverlay> = []
+}
+
+pub struct RichMat {
+    pub graph: baku.MatGraph
+    pub mat: baku.Mat
+    pub albedo_node: baku.ShaderNode
+    pub emit_node: baku.ShaderNode
+    pub metallic: f32
+    pub emit_strength: f32
+}
+
+fn axis_ch(a: u32) -> str {
+    if a == 0u32 { "X" } else if a == 1u32 { "Y" } else { "Z" }
+}
+
+fn overlay_expr(g: baku.MatGraph, tc: baku.ShaderNode, ov: DecalOverlay) -> baku.ShaderNode needs { baku.Baku } fails { baku.BaError } {
+    let sep = g.node("separate_xyz")?.input("Vector", tc, "Object")?
+    let uv = g.node("combine_xyz")?.input("X", sep, axis_ch(ov.au))?.input("Y", sep, axis_ch(ov.av))?
+    let su = 1.0f32 / (ov.u1 - ov.u0)
+    let sv = 1.0f32 / (ov.v1 - ov.v0)
+    let mp = g.mapping([-ov.u0 * su, -ov.v0 * sv, 0.0], [0.0, 0.0, 0.0], [su, sv, 1.0])?.input("Vector", uv, "Vector")?
+    let it = g.image_tex_id(ov.img, "Non-Color")?.text("extension", "CLIP")?.input("Vector", mp, "Vector")?
+    if ov.hemi != 0.0f32 {
+        let op = if ov.hemi > 0.0f32 { "GREATER_THAN" } else { "LESS_THAN" }
+        let side = g.math(op)?.input("Value", sep, axis_ch(3u32 - ov.au - ov.av))?.float("Value_001", 0.0)?
+        g.mix_color("MULTIPLY", 1.0)?.input("A", it, "Color")?.input("B", side, "Value")?
+    } else {
+        g.mix_color("MULTIPLY", 1.0)?.input("A", it, "Color")?.vec("B", [1.0, 1.0, 1.0])?
+    }
+}
+
+pub fn make_actor_mat(s: baku.Scene, spec: ActorMatSpec) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph(spec.name)?
+    let tc = g.tex_coord()?
+    let n1 = g.noise(spec.noise_scale, 5.0, 0.58)?.input("Vector", tc, "Object")?
+    let n2 = g.noise(spec.noise_scale * 3.2, 4.0, 0.65)?.input("Vector", tc, "Object")?
+
+    let surf = g.mix_color("MIX", 1.0)?
+        .vec("A", spec.base_col)?
+        .vec("B", spec.var_col)?
+        .input("Factor", n1, "Fac")?
+
+    let zero_n = g.math("MULTIPLY")?.float("Value", 0.0)?.float("Value_001", 0.0)?
+    let ov_sep = zero_n
+    let has_ov = spec.overlays.len() > 0u64
+    if has_ov {
+        let acc = overlay_expr(g, tc, spec.overlays[0])?
+        for k in 1u64..spec.overlays.len() {
+            let nxt = overlay_expr(g, tc, spec.overlays[k])?
+            acc = g.mix_color("LIGHTEN", 1.0)?.input("A", acc, "Result")?.input("B", nxt, "Result")?
+        }
+        ov_sep = g.node("separate_color")?.input("Color", acc, "Result")?
+    }
+    let ch_r = if has_ov { "Red" } else { "Value" }
+    let ch_g = if has_ov { "Green" } else { "Value" }
+    let ch_b = if has_ov { "Blue" } else { "Value" }
+    let src_r = if has_ov { ov_sep } else { zero_n }
+    let src_g = if has_ov { ov_sep } else { zero_n }
+    let src_b = if has_ov { ov_sep } else { zero_n }
+
+    let accented = g.mix_color("MIX", 1.0)?
+        .input("A", surf, "Result")?
+        .vec("B", spec.accent_col)?
+        .input("Factor", src_b, ch_b)?
+
+    let ao = g.ao(spec.ao_dist, 16)?
+    let ao_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.08, color: [spec.cavity_col[0], spec.cavity_col[1], spec.cavity_col[2], 1.0] },
+        baku.RampStop { pos: 0.42, color: [0.68, 0.69, 0.72, 1.0] },
+        baku.RampStop { pos: 0.76, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ao, "AO")?
+    let ao_mix = g.mix_color("MULTIPLY", spec.ao_strength)?
+        .input("A", accented, "Result")?
+        .input("B", ao_ramp, "Color")?
+
+    let geom = g.geometry()?
+    let bev = g.bevel_node(spec.edge_radius, 6)?
+    let edge_dist = g.vector_math("DISTANCE")?
+        .input("Vector", bev, "Normal")?
+        .input("Vector_001", geom, "Normal")?
+    let edge_ramp = g.map_range(0.07, 0.30, 0.0, 1.0, true)?.input("Value", edge_dist, "Value")?
+
+    let col_step = if spec.edge_ink > 0.01f32 {
+        let ek = g.math("MULTIPLY")?.input("Value", edge_ramp, "Result")?.float("Value_001", spec.edge_ink)?
+        g.mix_color("MIX", 1.0)?.input("A", ao_mix, "Result")?.vec("B", spec.ink_col)?.input("Factor", ek, "Value")?
+    } else if spec.edge_hi > 0.01f32 {
+        let eh = g.math("MULTIPLY")?.input("Value", edge_ramp, "Result")?.float("Value_001", spec.edge_hi)?
+        g.mix_color("MIX", 1.0)?.input("A", ao_mix, "Result")?.vec("B", spec.edge_hi_col)?.input("Factor", eh, "Value")?
+    } else {
+        ao_mix
+    }
+
+    let inked = g.mix_color("MIX", 1.0)?
+        .input("A", col_step, "Result")?
+        .vec("B", spec.ink_col)?
+        .input("Factor", src_r, ch_r)?
+
+    let rough = g.map_range(0.25, 0.75, spec.rough_min, spec.rough_max, true)?.input("Value", n1, "Fac")?
+    let h_val = g.math("MULTIPLY_ADD")?.input("Value", src_g, ch_g)?.float("Value_001", 0.65)?.input("Value_002", n2, "Fac")?
+    let bump = g.bump(spec.bump_strength, spec.bump_dist)?.input("Height", h_val, "Value")?.input("Normal", bev, "Normal")?
+
+    let glow = g.mix_color("MULTIPLY", 1.0)?.vec("A", spec.emit_col)?.vec("B", [1.0, 1.0, 1.0])?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", inked, "Result")?
+        .float("Metallic", spec.metallic)?
+        .input("Roughness", rough, "Result")?
+        .input("Normal", bump, "Normal")?
+        .input("Emission Color", glow, "Result")?
+        .float("Emission Strength", spec.emit_strength)?
+        .float("Coat Weight", spec.coat)?
+        .float("Coat Roughness", 0.05)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    RichMat {
+        graph: g,
+        mat: g.mat,
+        albedo_node: inked,
+        emit_node: glow,
+        metallic: spec.metallic,
+        emit_strength: spec.emit_strength,
+    }
+}
+
+pub fn mat_ceramic(s: baku.Scene, name: str, overlays: Vec<DecalOverlay>) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_chalk(),
+        var_col: col_chalk_hi(),
+        cavity_col: col_ink(),
+        ink_col: col_ink_deep(),
+        accent_col: col_crimson(),
+        metallic: 0.02,
+        rough_min: 0.38,
+        rough_max: 0.52,
+        ao_dist: 0.075,
+        ao_strength: 0.90,
+        edge_radius: 0.0042,
+        edge_ink: 0.58,
+        noise_scale: 28.0,
+        bump_strength: 0.08,
+        bump_dist: 0.0018,
+        coat: 0.14,
+        overlays: overlays.clone(),
+    })?
+}
+
+pub fn mat_concrete_mid(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_mid(),
+        var_col: col_chalk_shade(),
+        cavity_col: col_ink(),
+        ink_col: col_ink_deep(),
+        metallic: 0.08,
+        rough_min: 0.48,
+        rough_max: 0.64,
+        ao_dist: 0.07,
+        ao_strength: 0.92,
+        edge_radius: 0.004,
+        edge_ink: 0.62,
+        noise_scale: 32.0,
+        bump_strength: 0.12,
+        bump_dist: 0.0022,
+    })?
+}
+
+pub fn mat_tarmac(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_tarmac(),
+        var_col: col_tarmac_hi(),
+        cavity_col: col_ink_deep(),
+        ink_col: col_ink_deep(),
+        metallic: 0.28,
+        rough_min: 0.34,
+        rough_max: 0.50,
+        ao_dist: 0.06,
+        ao_strength: 0.92,
+        edge_radius: 0.0038,
+        edge_ink: 0.0,
+        edge_hi: 0.28,
+        edge_hi_col: col_steel(),
+        noise_scale: 36.0,
+        bump_strength: 0.12,
+        bump_dist: 0.002,
+        coat: 0.08,
+    })?
+}
+
+pub fn mat_carbon_blade(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_tarmac(),
+        var_col: col_ink(),
+        cavity_col: col_ink_deep(),
+        ink_col: col_ink_deep(),
+        metallic: 0.38,
+        rough_min: 0.24,
+        rough_max: 0.38,
+        ao_dist: 0.05,
+        ao_strength: 0.88,
+        edge_radius: 0.003,
+        edge_ink: 0.0,
+        edge_hi: 0.35,
+        edge_hi_col: col_steel(),
+        noise_scale: 72.0,
+        bump_strength: 0.16,
+        bump_dist: 0.0015,
+        coat: 0.28,
+    })?
+}
+
+pub fn mat_gunmetal(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_gunmetal(),
+        var_col: col_gunmetal_hi(),
+        cavity_col: col_ink_deep(),
+        ink_col: col_ink_deep(),
+        metallic: 0.72,
+        rough_min: 0.26,
+        rough_max: 0.42,
+        ao_dist: 0.06,
+        ao_strength: 0.90,
+        edge_radius: 0.0035,
+        edge_ink: 0.0,
+        edge_hi: 0.38,
+        edge_hi_col: col_steel(),
+        noise_scale: 30.0,
+        bump_strength: 0.10,
+        bump_dist: 0.0018,
+        coat: 0.15,
+    })?
+}
+
+pub fn mat_crimson_shell(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_crimson(),
+        var_col: col_crimson_hot(),
+        cavity_col: col_crimson_dark(),
+        ink_col: col_ink_deep(),
+        metallic: 0.16,
+        rough_min: 0.26,
+        rough_max: 0.40,
+        ao_dist: 0.065,
+        ao_strength: 0.88,
+        edge_radius: 0.0038,
+        edge_ink: 0.55,
+        noise_scale: 26.0,
+        bump_strength: 0.08,
+        bump_dist: 0.0016,
+        coat: 0.30,
+    })?
+}
+
+pub fn mat_blood_plasma(s: baku.Scene, name: str, strength: f32) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.520, 0.008, 0.012),
+        var_col: baku.srgb(0.820, 0.024, 0.022),
+        cavity_col: baku.srgb(0.240, 0.004, 0.008),
+        ink_col: col_crimson_dark(),
+        metallic: 0.04,
+        rough_min: 0.08,
+        rough_max: 0.16,
+        ao_dist: 0.06,
+        ao_strength: 0.65,
+        edge_radius: 0.002,
+        edge_ink: 0.0,
+        noise_scale: 18.0,
+        bump_strength: 0.08,
+        bump_dist: 0.0016,
+        emit_col: col_blood_emit(),
+        emit_strength: strength * 0.28,
+        coat: 0.70,
+    })?
+}
+
+pub fn mat_thruster_crimson(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.98, 0.20, 0.06),
+        var_col: baku.srgb(1.0, 0.45, 0.12),
+        cavity_col: col_crimson(),
+        ink_col: col_crimson_dark(),
+        metallic: 0.0,
+        rough_min: 0.16,
+        rough_max: 0.26,
+        ao_dist: 0.03,
+        ao_strength: 0.30,
+        edge_radius: 0.002,
+        edge_ink: 0.0,
+        noise_scale: 22.0,
+        bump_strength: 0.02,
+        bump_dist: 0.001,
+        emit_col: baku.srgb(1.0, 0.24, 0.05),
+        emit_strength: 2.2,
+    })?
+}
+
+pub fn mat_cyan_plasma(s: baku.Scene, name: str, strength: f32) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_cyan(),
+        var_col: col_cyan_core(),
+        cavity_col: baku.srgb(0.06, 0.42, 0.68),
+        ink_col: baku.srgb(0.04, 0.24, 0.42),
+        metallic: 0.05,
+        rough_min: 0.10,
+        rough_max: 0.18,
+        ao_dist: 0.03,
+        ao_strength: 0.30,
+        edge_radius: 0.002,
+        edge_ink: 0.0,
+        noise_scale: 20.0,
+        bump_strength: 0.03,
+        bump_dist: 0.001,
+        emit_col: col_cyan(),
+        emit_strength: strength,
+        coat: 0.40,
+    })?
+}
+
+pub fn mat_optic_lens(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_actor_mat(s, ActorMatSpec {
+        name: name.clone(),
+        base_col: col_cyan_core(),
+        var_col: col_cyan(),
+        cavity_col: col_ink_deep(),
+        ink_col: col_ink_deep(),
+        metallic: 0.10,
+        rough_min: 0.06,
+        rough_max: 0.12,
+        ao_dist: 0.03,
+        ao_strength: 0.35,
+        edge_radius: 0.002,
+        edge_ink: 0.0,
+        noise_scale: 16.0,
+        bump_strength: 0.01,
+        bump_dist: 0.001,
+        emit_col: col_cyan(),
+        emit_strength: 2.6,
+        coat: 0.85,
+    })?
+}
+
+pub fn mat_glass_shell(s: baku.Scene, name: str) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph(name)?
+    let bsdf = g.bsdf()
+        .vec("Base Color", col_glass_tint())?
+        .float("Metallic", 0.10)?
+        .float("Roughness", 0.025)?
+        .float("IOR", 1.50)?
+        .float("Alpha", 0.09)?
+        .float("Coat Weight", 1.00)?
+        .float("Coat Roughness", 0.015)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+    g.mat
+}

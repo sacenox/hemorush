@@ -1,0 +1,237 @@
+use baku;
+
+fn fin_pt(ca: f32, sa: f32, r: f32, y: f32, o: f32) -> [f32; 3] {
+    [r * ca - sa * o, y, r * sa + ca * o]
+}
+
+fn add_rocket_fin(
+    s: baku.Scene,
+    name: str,
+    angle: f32,
+    y_back: f32,
+    y_front: f32,
+    y_tip_back: f32,
+    y_tip_front: f32,
+    r_root: f32,
+    r_tip: f32,
+    half_t: f32,
+    mat: baku.Mat,
+) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let ca = std.f32.cos(angle)
+    let sa = std.f32.sin(angle)
+    let p0 = fin_pt(ca, sa, r_root, y_back, half_t)
+    let p1 = fin_pt(ca, sa, r_root, y_front, half_t)
+    let p2 = fin_pt(ca, sa, r_tip, y_tip_front, half_t * 0.45f32)
+    let p3 = fin_pt(ca, sa, r_tip, y_tip_back, half_t * 0.45f32)
+    let q0 = fin_pt(ca, sa, r_root, y_back, -half_t)
+    let q1 = fin_pt(ca, sa, r_root, y_front, -half_t)
+    let q2 = fin_pt(ca, sa, r_tip, y_tip_front, -half_t * 0.45f32)
+    let q3 = fin_pt(ca, sa, r_tip, y_tip_back, -half_t * 0.45f32)
+    let rings: Vec<f32> = [
+        p0[0], p0[1], p0[2],
+        p1[0], p1[1], p1[2],
+        p2[0], p2[1], p2[2],
+        p3[0], p3[1], p3[2],
+        q0[0], q0[1], q0[2],
+        q1[0], q1[1], q1[2],
+        q2[0], q2[1], q2[2],
+        q3[0], q3[1], q3[2],
+    ]
+    loft_rings(s, name, rings, 4u64, true, 18.0f32, mat, 0u32)?
+}
+
+pub fn build_rocket(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let crimson = mat_crimson_shell(s, "RocketCrimson")?
+    let tarmac = mat_tarmac(s, "RocketTarmac")?
+    let ceramic = mat_ceramic(s, "RocketCeramic", [])?
+    let thruster = mat_thruster_crimson(s, "RocketThruster")?
+
+    let body_prof: Vec<f32> = [
+        0.042, -0.195,
+        0.052, -0.175,
+        0.056, -0.120,
+        0.056,  0.070,
+        0.052,  0.125,
+        0.043,  0.175,
+        0.030,  0.220,
+        0.016,  0.255,
+        0.005,  0.275,
+        0.001,  0.280,
+    ]
+    let root = lathe_y(s, "RocketBody", body_prof, 24u64, 0.0f32, 42.0f32, crimson.mat, 0u32)?
+    let parts: Vec<baku.Obj> = []
+
+    let nose_cap = lathe_y(s, "NoseCap", [
+        0.022, 0.238,
+        0.017, 0.256,
+        0.007, 0.276,
+        0.001, 0.280,
+    ], 20u64, 0.0f32, 35.0f32, tarmac.mat, 0u32)?
+    parts.push(nose_cap)
+
+    let band_front = lathe_y(s, "BandFront", [
+        0.055, 0.095,
+        0.058, 0.100,
+        0.058, 0.118,
+        0.053, 0.123,
+    ], 24u64, 0.0f32, 30.0f32, tarmac.mat, 0u32)?
+    parts.push(band_front)
+
+    let band_chalk = lathe_y(s, "BandChalk", [
+        0.056, 0.042,
+        0.0585, 0.046,
+        0.0585, 0.078,
+        0.056, 0.082,
+    ], 24u64, 0.0f32, 30.0f32, ceramic.mat, 0u32)?
+    parts.push(band_chalk)
+
+    let band_mid = lathe_y(s, "BandMid", [
+        0.056, -0.068,
+        0.0585, -0.064,
+        0.0585, -0.046,
+        0.056, -0.042,
+    ], 24u64, 0.0f32, 30.0f32, tarmac.mat, 0u32)?
+    parts.push(band_mid)
+
+    let nozzle = lathe_y(s, "NozzleBell", [
+        0.046, -0.252,
+        0.049, -0.244,
+        0.038, -0.215,
+        0.052, -0.186,
+        0.057, -0.172,
+        0.056, -0.155,
+    ], 24u64, 0.0f32, 32.0f32, tarmac.mat, 0u32)?
+    parts.push(nozzle)
+
+    let core = lathe_y(s, "ThrusterCore", [
+        0.004, -0.280,
+        0.022, -0.272,
+        0.036, -0.255,
+        0.038, -0.236,
+        0.028, -0.220,
+    ], 20u64, 0.0f32, 42.0f32, thruster.mat, 0u32)?
+    parts.push(core)
+
+    let angles: [f32; 4] = [0.0, pi() * 0.5f32, pi(), pi() * 1.5f32]
+    for i in 0u64..4u64 {
+        let a = angles[i]
+        let fin = add_rocket_fin(
+            s, "Fin_${i}", a,
+            -0.235f32, -0.075f32,
+            -0.248f32, -0.155f32,
+            0.046f32, 0.100f32,
+            0.0065f32, tarmac.mat,
+        )?
+        parts.push(fin)
+        let trim = add_rocket_fin(
+            s, "FinTrim_${i}", a,
+            -0.145f32, -0.095f32,
+            -0.195f32, -0.160f32,
+            0.054f32, 0.098f32,
+            0.0078f32, crimson.mat,
+        )?
+        parts.push(trim)
+    }
+
+    let body = join_parts(root, parts)?
+    let mats: Vec<RichMat> = [crimson, tarmac, ceramic, thruster]
+    finish_actor_piece(s, body, .None, mats, "rocket")?
+}
+
+pub fn build_rocket_overdrive(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let gun = mat_gunmetal(s, "OdGunmetal")?
+    let tarmac = mat_tarmac(s, "OdTarmac")?
+    let ceramic = mat_ceramic(s, "OdCeramic", [])?
+    let cyan = mat_cyan_plasma(s, "OdCyan", 3.6)?
+
+    let body_prof: Vec<f32> = [
+        0.044, -0.220,
+        0.054, -0.195,
+        0.058, -0.125,
+        0.058,  0.080,
+        0.053,  0.145,
+        0.045,  0.196,
+        0.002,  0.196,
+    ]
+    let root = lathe_y(s, "OdBody", body_prof, 24u64, 0.0f32, 38.0f32, gun.mat, 0u32)?
+    let parts: Vec<baku.Obj> = []
+
+    let nose_shroud = lathe_y(s, "OdNose", [
+        0.002, 0.196,
+        0.046, 0.196,
+        0.045, 0.204,
+        0.036, 0.236,
+        0.022, 0.272,
+        0.008, 0.300,
+        0.002, 0.310,
+    ], 24u64, 0.0f32, 35.0f32, ceramic.mat, 0u32)?
+    parts.push(nose_shroud)
+
+    let ring_ys: [f32; 3] = [0.115f32, -0.010f32, -0.135f32]
+    for i in 0u64..3u64 {
+        let ry = ring_ys[i]
+        let ring = lathe_y(s, "PlasmaRing_${i}", [
+            0.057, ry - 0.016f32,
+            0.064, ry - 0.011f32,
+            0.064, ry + 0.011f32,
+            0.057, ry + 0.016f32,
+        ], 24u64, 0.0f32, 35.0f32, cyan.mat, 0u32)?
+        parts.push(ring)
+        let collar = lathe_y(s, "Collar_${i}", [
+            0.058, ry - 0.025f32,
+            0.062, ry - 0.022f32,
+            0.062, ry - 0.015f32,
+            0.058, ry - 0.015f32,
+        ], 24u64, 0.0f32, 28.0f32, tarmac.mat, 0u32)?
+        parts.push(collar)
+    }
+
+    let nozzle = lathe_y(s, "OdNozzle", [
+        0.050, -0.276,
+        0.053, -0.266,
+        0.040, -0.232,
+        0.056, -0.200,
+        0.060, -0.184,
+    ], 24u64, 0.0f32, 32.0f32, tarmac.mat, 0u32)?
+    parts.push(nozzle)
+
+    let core = lathe_y(s, "OdCore", [
+        0.005, -0.310,
+        0.026, -0.300,
+        0.040, -0.280,
+        0.042, -0.258,
+        0.030, -0.235,
+    ], 20u64, 0.0f32, 42.0f32, cyan.mat, 0u32)?
+    parts.push(core)
+
+    let angles: [f32; 4] = [0.0, pi() * 0.5f32, pi(), pi() * 1.5f32]
+    for i in 0u64..4u64 {
+        let a = angles[i]
+        let fin = add_rocket_fin(
+            s, "OdFin_${i}", a,
+            -0.260f32, -0.055f32,
+            -0.282f32, -0.165f32,
+            0.048f32, 0.106f32,
+            0.0068f32, tarmac.mat,
+        )?
+        parts.push(fin)
+        let edge = add_rocket_fin(
+            s, "OdFinEdge_${i}", a,
+            -0.275f32, -0.155f32,
+            -0.284f32, -0.168f32,
+            0.094f32, 0.110f32,
+            0.0046f32, cyan.mat,
+        )?
+        parts.push(edge)
+        let rail_a = a + pi() * 0.25f32
+        let rx = std.f32.cos(rail_a) * 0.057f32
+        let rz = std.f32.sin(rail_a) * 0.057f32
+        let rail = make_box(s, "PlasmaRail_${i}", 0.011, 0.275, 0.011, rx, 0.00, rz, 0.002, cyan.mat, 0u32)?
+        let _ = rail.rot(0.0, rail_a, 0.0)?
+        parts.push(rail)
+    }
+
+    let body = join_parts(root, parts)?
+    let mats: Vec<RichMat> = [gun, tarmac, ceramic, cyan]
+    finish_actor_piece(s, body, .None, mats, "rocket-overdrive")?
+}

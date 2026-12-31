@@ -1,0 +1,133 @@
+use baku;
+
+fn setup_velodrome_studio(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let sky = col_sky_zenith()
+    let hor = col_sky_horizon()
+    let _ = s.sky(0.5f32 * (sky[0] + hor[0]) * 0.72f32, 0.5f32 * (sky[1] + hor[1]) * 0.72f32, 0.5f32 * (sky[2] + hor[2]) * 0.72f32)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "Khronos PBR Neutral", look: "", exposure: 0.05, gamma: 1.0 })?
+
+    let _ = s.light(
+        baku.sun(3.6, 0.025)
+            .at(0.0, 0.0, 12.0)
+            .look_at(-0.55, 0.72, -1.0)
+            .temperature(6200.0)
+    )?
+    let _ = s.light(
+        baku.area(260.0, 4.5)
+            .at(-4.0, -5.0, 4.0)
+            .look_at(0.0, 0.0, 0.6)
+            .color(0.88, 0.94, 1.00)
+    )?.hide_from_camera()?
+    let _ = s.light(
+        baku.area(180.0, 4.0)
+            .at(6.0, 5.0, 3.5)
+            .look_at(0.0, 0.0, 0.6)
+            .color(1.00, 0.86, 0.82)
+    )?.hide_from_camera()?
+}
+
+fn build_stage_plinth(s: baku.Scene, tag: str, cx: f32, cy: f32, sx: f32, sy: f32, floor_m: baku.Mat, ink_m: baku.Mat, red_m: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    let _ = make_box(s, "${tag}_Slab", sx, sy, 0.10, cx, cy, -0.05, 0.008, floor_m, 0u32)?
+    let _ = make_box(s, "${tag}_Rim", sx + 0.06, sy + 0.06, 0.04, cx, cy, -0.11, 0.004, ink_m, 0u32)?
+    let _ = make_box(s, "${tag}_Stripe", sx * 0.88, 0.045, 0.004, cx, cy + sy * 0.36, 0.002, 0.001, red_m, 0u32)?
+}
+
+fn import_piece_clean(s: baku.Scene, path: str, dx: f32, dy: f32, dz: f32, rx: f32, ry: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+    let before = s.scene_objects()?.len()
+    let _ = if path.ends_with(".glb") { s.import_glb(path)? } else { s.import_blend(path)? }
+    let after = s.scene_objects()?
+    for i in before..after.len() {
+        let o = after[i]
+        if o.kind()? == .Mesh {
+            let _ = o.unparent()?
+            let _ = o.rot(rx, ry, rz)?
+            let _ = o.move_by(dx, dy, dz)?
+        } else if o.kind()? == .Armature || o.kind()? == .Empty {
+            let _ = s.object_remove(o)?
+        }
+    }
+}
+
+pub fn render_actors_sheet(s: baku.Scene, use_glb: bool) needs { baku.Baku } fails { baku.BaError } {
+    setup_velodrome_studio(s)?
+    let floor_m = mat_ceramic(s, "StudioChalk", [])?
+    let mid_m = mat_concrete_mid(s, "StudioMid")?
+    let ink_m = mat_tarmac(s, "StudioInk")?
+    let red_m = mat_crimson_shell(s, "StudioRed")?
+
+    let _ = make_box(s, "StudioGround", 54.0, 36.0, 0.20, 12.0, 4.0, -0.22, 0.0, mid_m.mat, 0u32)?
+
+    let ext = if use_glb { ".glb" } else { ".blend" }
+    let dir = if use_glb { "web/models/" } else { "build/art/" }
+
+    build_stage_plinth(s, "StageSprinter", 0.0, 0.0, 2.40, 1.80, floor_m.mat, ink_m.mat, red_m.mat)?
+    import_piece_clean(s, "${dir}sprinter${ext}", -0.52, 0.0, 0.0, 0.0, 0.0, pi())?
+    import_piece_clean(s, "${dir}sprinter${ext}",  0.54, 0.0, 0.0, 0.0, 0.0, pi() - 0.62)?
+
+    build_stage_plinth(s, "StageVmFp", 6.0, 0.0, 1.60, 1.60, floor_m.mat, ink_m.mat, red_m.mat)?
+    import_piece_clean(s, "${dir}launcher-vm${ext}", 6.0, 0.0, 0.36, 0.0, 0.0, 0.0)?
+
+    build_stage_plinth(s, "StageVmSide", 12.0, 0.0, 1.80, 1.40, floor_m.mat, ink_m.mat, red_m.mat)?
+    import_piece_clean(s, "${dir}launcher-vm${ext}", 12.0, 0.0, 0.34, 0.0, 0.0, 0.0)?
+
+    build_stage_plinth(s, "StageRockets", 18.0, 0.0, 1.80, 1.50, floor_m.mat, ink_m.mat, red_m.mat)?
+    import_piece_clean(s, "${dir}rocket${ext}", 17.86, -0.22, 0.24, 0.0, 0.0, -1.85)?
+    import_piece_clean(s, "${dir}rocket-overdrive${ext}", 18.12, 0.22, 0.24, 0.0, 0.0, -1.85)?
+
+    build_stage_plinth(s, "StageVial", 24.0, 0.0, 1.40, 1.20, floor_m.mat, ink_m.mat, red_m.mat)?
+    import_piece_clean(s, "${dir}vial-pack${ext}", 23.76, 0.0, 0.0, 0.0, 0.0, 0.25)?
+    import_piece_clean(s, "${dir}vial-pack${ext}", 24.24, 0.0, 0.0, 0.0, 0.0, -1.85)?
+
+    build_stage_plinth(s, "StageLineup", 24.0, 14.0, 4.40, 2.00, floor_m.mat, ink_m.mat, red_m.mat)?
+    import_piece_clean(s, "${dir}sprinter${ext}", 22.75, 14.0, 0.0, 0.0, 0.0, pi() - 0.38)?
+    import_piece_clean(s, "${dir}launcher-vm${ext}", 23.78, 14.0, 0.42, 0.0, 0.0, -1.35)?
+    import_piece_clean(s, "${dir}rocket${ext}", 24.48, 14.0, 0.34, 0.0, 0.0, -1.25)?
+    import_piece_clean(s, "${dir}rocket-overdrive${ext}", 24.92, 14.0, 0.34, 0.0, 0.0, -1.25)?
+    import_piece_clean(s, "${dir}vial-pack${ext}", 25.45, 14.0, 0.0, 0.0, 0.0, 0.35)?
+
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "SprinterHero",
+        camera: baku.camera(46.0).at(0.0, -3.55, 1.22).look_at(0.0, 0.0, 0.88),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "LauncherFirstPerson",
+        camera: baku.camera(40.0).at(5.60, -0.44, 0.54).look_at(6.02, 0.30, 0.42),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 2u32,
+        name: "LauncherSide34",
+        camera: baku.camera(48.0).at(10.82, -0.58, 0.62).look_at(12.0, 0.20, 0.38),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 3u32,
+        name: "RocketsPair",
+        camera: baku.camera(46.0).at(18.02, -1.52, 0.62).look_at(18.00, 0.00, 0.24),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 4u32,
+        name: "VialPackPair",
+        camera: baku.camera(50.0).at(24.0, -1.25, 0.48).look_at(24.0, 0.0, 0.26),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 5u32,
+        name: "FullPackLineup",
+        camera: baku.camera(44.0).at(24.10, 9.25, 1.55).look_at(24.08, 14.0, 0.78),
+    })?
+
+    let film = baku.Film {
+        width: 640,
+        height: 440,
+        samples: 36,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let out_path = if use_glb { "build/actors-game-glb.png" } else { "build/actors-cycles-hero.png" }
+    let _ = s.contact_sheet(film, out_path, baku.ContactSheet {
+        frames: [0u32, 1u32, 2u32, 3u32, 4u32, 5u32],
+        columns: 3,
+    })?
+}
