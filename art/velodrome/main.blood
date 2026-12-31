@@ -1,0 +1,171 @@
+namespace velodrome
+
+pub fn build_by_name(s: baku.Scene, name: str) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    if name == "velodrome-floor" {
+        return build_floor_slab(s, "velodrome-floor", false)?
+    }
+    if name == "velodrome-floor-stripe" {
+        return build_floor_slab(s, "velodrome-floor-stripe", true)?
+    }
+    if name == "velodrome-halfpipe" {
+        return build_halfpipe(s)?
+    }
+    if name == "velodrome-ramp" {
+        return build_ramp(s)?
+    }
+    if name == "velodrome-wall" {
+        return build_wall(s)?
+    }
+    if name == "velodrome-pylon-256" {
+        return build_pylon_256(s)?
+    }
+    if name == "velodrome-pylon-512" {
+        return build_pylon_512(s)?
+    }
+    if name == "velodrome-pylon-1024" {
+        return build_pylon_1024(s)?
+    }
+    if name == "velodrome-jumppad" {
+        return build_jumppad(s)?
+    }
+    fail baku.BaError { status: baku.BA_INVALID_ARGUMENT, said: "unknown velodrome asset: ${name}" }
+}
+
+pub fn setup_hero_stage(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    s.sky(0.75, 0.86, 0.94)?
+    let ground_mat = s.material("StageGround", baku.pbr(0.62, 0.61, 0.59, 0.0, 0.92))?
+    let _ = s.plane("StageGround", 180.0, 180.0)?.at(0.0, 4.0, -0.42)?.mat(ground_mat)?
+
+    let _ = s.light(baku.sun(3.2, 0.026).at(18.0, -24.0, 26.0).look_at(0.0, 4.0, 4.0).color(1.0, 0.98, 0.95))?
+    let _ = s.light(baku.area(950.0, 16.0).at(-18.0, -16.0, 14.0).look_at(0.0, 4.0, 4.0).color(0.82, 0.91, 1.0))?.hide_from_camera()?
+    let _ = s.light(baku.area(520.0, 12.0).at(18.0, 14.0, 12.0).look_at(0.0, 4.0, 5.0).color(0.95, 0.94, 0.92))?.hide_from_camera()?
+
+    let cam = baku.camera(24.0).at(-13.5, -29.0, 11.8).look_at(1.8, 5.0, 9.6)
+    s.shot(baku.Shot { frame: 1u32, name: "HeroSheet", camera: cam })?
+    s.color_config(baku.ColorConfig { view_transform: "AgX", look: "AgX - Punchy", exposure: -0.30, gamma: 1.0 })?
+}
+
+pub fn place_obj_gltf(o: baku.Obj, gx: f32, gy: f32, gz: f32, rot_y: f32) needs { baku.Baku } fails { baku.BaError } {
+    let _ = o.at(gx, -gz, gy)?.rot(0.0, 0.0, rot_y)?
+}
+
+pub fn place_asset_gltf(a: baku.Asset, gx: f32, gy: f32, gz: f32, rot_y: f32) needs { baku.Baku } fails { baku.BaError } {
+    let _ = a.at(gx, -gz, gy)?.rot(0.0, 0.0, rot_y)?
+}
+
+pub fn run_hero_cycles(s: baku.Scene, out_png: str, spp: u32, device: str) needs { baku.Baku } fails { baku.BaError } {
+    setup_hero_stage(s)?
+
+    let f1 = build_floor_slab(s, "velodrome-floor", false)?
+    place_obj_gltf(f1.obj, -6.0, 0.0, 2.0, 0.0)?
+    let f2 = f1.obj.duplicate("FloorB")?
+    place_obj_gltf(f2, 2.0, 0.0, 2.0, 0.0)?
+    let f3 = f1.obj.duplicate("FloorC")?
+    place_obj_gltf(f3, 6.0, 0.0, 2.0, 0.0)?
+
+    let fs1 = build_floor_slab(s, "velodrome-floor-stripe", true)?
+    place_obj_gltf(fs1.obj, -2.0, 0.0, 2.0, 0.0)?
+    let fs2 = fs1.obj.duplicate("StripeB")?
+    place_obj_gltf(fs2, -2.0, 0.0, 6.0, 0.0)?
+
+    let rmp = build_ramp(s)?
+    place_obj_gltf(rmp.obj, -2.0, 0.0, -2.0, 0.0)?
+
+    let hp1 = build_halfpipe(s)?
+    place_obj_gltf(hp1.obj, -6.0, 0.0, -2.0, 0.0)?
+    let hp2 = hp1.obj.duplicate("HalfpipeB")?
+    place_obj_gltf(hp2, 2.0, 0.0, -2.0, 0.0)?
+    let hp3 = hp1.obj.duplicate("HalfpipeC")?
+    place_obj_gltf(hp3, 6.0, 0.0, -2.0, 0.0)?
+
+    let w1 = build_wall(s)?
+    place_obj_gltf(w1.obj, -6.0, 3.50, -5.0, 0.0)?
+    let w2 = w1.obj.duplicate("WallB")?
+    place_obj_gltf(w2, -2.0, 3.50, -5.0, 0.0)?
+    let w3 = w1.obj.duplicate("WallC")?
+    place_obj_gltf(w3, 2.0, 3.50, -5.0, 0.0)?
+    let w4 = w1.obj.duplicate("WallD")?
+    place_obj_gltf(w4, 6.0, 3.50, -5.0, 0.0)?
+
+    let jp = build_jumppad(s)?
+    place_obj_gltf(jp.obj, 2.0, 0.0, 2.0, 0.0)?
+
+    let p256 = build_pylon_256(s)?
+    place_obj_gltf(p256.obj, -9.2, 0.0, -3.5, 0.0)?
+    let p512 = build_pylon_512(s)?
+    place_obj_gltf(p512.obj, 2.4, 0.0, -9.0, 0.0)?
+    let p1024 = build_pylon_1024(s)?
+    place_obj_gltf(p1024.obj, 10.8, 0.0, -5.0, 0.0)?
+
+    let film = baku.Film { width: 1440u32, height: 900u32, samples: spp, device: device.clone(), denoise: true }
+    s.render(film, out_png, 1u32)?
+}
+
+pub fn run_hero_glb(s: baku.Scene, out_png: str, spp: u32, device: str) needs { baku.Baku } fails { baku.BaError } {
+    setup_hero_stage(s)?
+
+    let f1 = s.import_glb("web/models/velodrome-floor.glb")?
+    place_asset_gltf(f1, -6.0, 0.0, 2.0, 0.0)?
+    let f2 = s.import_glb("web/models/velodrome-floor.glb")?
+    place_asset_gltf(f2, 2.0, 0.0, 2.0, 0.0)?
+    let f3 = s.import_glb("web/models/velodrome-floor.glb")?
+    place_asset_gltf(f3, 6.0, 0.0, 2.0, 0.0)?
+    let fs1 = s.import_glb("web/models/velodrome-floor-stripe.glb")?
+    place_asset_gltf(fs1, -2.0, 0.0, 2.0, 0.0)?
+    let fs2 = s.import_glb("web/models/velodrome-floor-stripe.glb")?
+    place_asset_gltf(fs2, -2.0, 0.0, 6.0, 0.0)?
+
+    let rmp = s.import_glb("web/models/velodrome-ramp.glb")?
+    place_asset_gltf(rmp, -2.0, 0.0, -2.0, 0.0)?
+
+    let hp1 = s.import_glb("web/models/velodrome-halfpipe.glb")?
+    place_asset_gltf(hp1, -6.0, 0.0, -2.0, 0.0)?
+    let hp2 = s.import_glb("web/models/velodrome-halfpipe.glb")?
+    place_asset_gltf(hp2, 2.0, 0.0, -2.0, 0.0)?
+    let hp3 = s.import_glb("web/models/velodrome-halfpipe.glb")?
+    place_asset_gltf(hp3, 6.0, 0.0, -2.0, 0.0)?
+
+    let w1 = s.import_glb("web/models/velodrome-wall.glb")?
+    place_asset_gltf(w1, -6.0, 3.50, -5.0, 0.0)?
+    let w2 = s.import_glb("web/models/velodrome-wall.glb")?
+    place_asset_gltf(w2, -2.0, 3.50, -5.0, 0.0)?
+    let w3 = s.import_glb("web/models/velodrome-wall.glb")?
+    place_asset_gltf(w3, 2.0, 3.50, -5.0, 0.0)?
+    let w4 = s.import_glb("web/models/velodrome-wall.glb")?
+    place_asset_gltf(w4, 6.0, 3.50, -5.0, 0.0)?
+
+    let jp = s.import_glb("web/models/velodrome-jumppad.glb")?
+    place_asset_gltf(jp, 2.0, 0.0, 2.0, 0.0)?
+
+    let p256 = s.import_glb("web/models/velodrome-pylon-256.glb")?
+    place_asset_gltf(p256, -9.2, 0.0, -3.5, 0.0)?
+    let p512 = s.import_glb("web/models/velodrome-pylon-512.glb")?
+    place_asset_gltf(p512, 2.4, 0.0, -9.0, 0.0)?
+    let p1024 = s.import_glb("web/models/velodrome-pylon-1024.glb")?
+    place_asset_gltf(p1024, 10.8, 0.0, -5.0, 0.0)?
+
+    let film = baku.Film { width: 1440u32, height: 900u32, samples: spp, device: device.clone(), denoise: true }
+    s.render(film, out_png, 1u32)?
+}
+
+pub fn run(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let mode = baku.arg_str("mode", "build")
+    let device = baku.arg_str("device", "AUTO")
+    if mode == "hero_cycles" {
+        let out_png = baku.arg_str("out", "build/velodrome-cycles-hero.png")
+        let spp = baku.arg_u32("spp", 48u32)
+        run_hero_cycles(s, out_png, spp, device)?
+        return
+    }
+    if mode == "hero_glb" {
+        let out_png = baku.arg_str("out", "build/velodrome-game-glb.png")
+        let spp = baku.arg_u32("spp", 48u32)
+        run_hero_glb(s, out_png, spp, device)?
+        return
+    }
+    let asset = baku.arg_str("asset", "velodrome-floor")
+    let out_glb = baku.arg_str("out", "web/models/${asset}.glb")
+    let tmp_dir = baku.arg_str("tmp", "build/bakes")
+    let built = build_by_name(s, asset)?
+    bake_and_export(s, built.obj, built.spec, out_glb, tmp_dir, device)?
+}

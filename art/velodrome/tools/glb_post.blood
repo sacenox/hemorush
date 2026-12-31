@@ -1,0 +1,107 @@
+namespace glb_post
+
+fn read_u32_le(b: [u8], off: u64) -> u32 {
+    let b0 = b[off].to_u32()
+    let b1 = b[off + 1u64].to_u32() << 8u32
+    let b2 = b[off + 2u64].to_u32() << 16u32
+    let b3 = b[off + 3u64].to_u32() << 24u32
+    b0 | b1 | b2 | b3
+}
+
+fn extract_bracket(s: str, key: str) -> str {
+    let found = try s.find(key)
+    match found {
+        .Ok(pos) => {
+            let start = pos + key.len()
+            let end_opt = try s.find_from("]", start)
+            match end_opt {
+                .Ok(end) => s[start..end + 1u64],
+                .Err(_) => "?",
+            }
+        }
+        .Err(_) => "?",
+    }
+}
+
+fn extract_number_before(s: str, key: str) -> str {
+    let found = try s.find(key)
+    match found {
+        .Ok(pos) => {
+            let start = pos + key.len()
+            let mut_end = start
+            while mut_end < s.len() {
+                let c = s.byte(mut_end)
+                if c >= 48u8 && c <= 57u8 {
+                    mut_end = mut_end + 1u64
+                } else {
+                    break
+                }
+            }
+            s[start..mut_end]
+        }
+        .Err(_) => "0",
+    }
+}
+
+fn process_glb(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let raw = std.sys.Fs.read(path)?
+    let view = raw.view_of()
+    if view.len < 20u64 {
+        std.sys.Stdio.eprintln("error: GLB too small: ${path}")
+        return
+    }
+    let json_len = read_u32_le(view, 12u64).to_u64()
+    let json_start = 20u64
+    let json_end = json_start + json_len
+    let json_str = std.text.from_utf8_slice(view[json_start..json_end])?
+    let cleaned = json_str.replace("\"doubleSided\":true,", "").replace(",\"doubleSided\":true", "")
+    let trimmed = cleaned.trim()
+
+    let json_bytes = std.bytes.of_str(trimmed)
+    while json_bytes.len() % 4u64 != 0u64 {
+        json_bytes.push(32u8)
+    }
+
+    let bin_tail_len = view.len - json_end
+    let total_len = 20u64 + json_bytes.len() + bin_tail_len
+
+    let out = std.bytes.Bytes.with_capacity(total_len)
+    out.push_bytes(view[0u64..8u64])
+    out.push_u32_le(total_len.to_u32())
+    out.push_u32_le(json_bytes.len().to_u32())
+    out.push_bytes(view[16u64..20u64])
+    out.push_bytes(json_bytes.view_of())
+    out.push_bytes(view[json_end..view.len])
+
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move out))?
+
+    let min_v = extract_bracket(trimmed, "\"min\":")
+    let max_v = extract_bracket(trimmed, "\"max\":")
+    let pos_count = extract_number_before(trimmed, "\"componentType\":5126,\"count\":")
+    let idx_marker = try trimmed.find("\"componentType\":5125,\"count\":")
+    let idx_count_str = match idx_marker {
+        .Ok(_) => extract_number_before(trimmed, "\"componentType\":5125,\"count\":"),
+        .Err(_) => extract_number_before(trimmed, "\"componentType\":5123,\"count\":"),
+    }
+    let idx_opt: Option<u64> = try std.num.parse_u64(idx_count_str)
+    let idx_n = match idx_opt {
+        .Some(n) => n,
+        .None => 0u64,
+    }
+    let tris = idx_n / 3u64
+    let has_ds = trimmed.contains("\"doubleSided\":true")
+    let kb = total_len / 1024u64
+    let line = "${path} | bytes=${total_len} (${kb} KB) | verts=${pos_count} | tris=${tris} | doubleSidedTrue=${has_ds} | min=${min_v} | max=${max_v}\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())?
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let i: u64 = 0u64
+        while i < args.len() {
+            process_glb(args[i])?
+            i = i + 1u64
+        }
+    }
+}

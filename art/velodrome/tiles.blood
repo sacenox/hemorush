@@ -1,0 +1,434 @@
+namespace velodrome
+
+pub struct BuiltAsset {
+    pub obj: baku.Obj
+    pub spec: BakeSpec
+}
+
+pub fn build_floor_slab(s: baku.Scene, name: str, with_stripe: bool) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    let m = mesh_new()
+    let top = uvr(0.02, 0.20, 0.80, 0.98)
+    let bot = uvr(0.83, 0.02, 0.98, 0.17)
+    let s_front = uvr(0.02, 0.14, 0.80, 0.17)
+    let s_back = uvr(0.02, 0.10, 0.80, 0.13)
+    let s_right = uvr(0.02, 0.06, 0.80, 0.09)
+    let s_left = uvr(0.02, 0.02, 0.80, 0.05)
+
+    mesh_add_box_faces(mut m, -2.0, 2.0, -0.40, 0.0, -2.0, 2.0, top, bot, s_front, s_back, s_right, s_left)
+
+    let obj = mesh_build(s, name, m, 0.0)?
+
+    let alb = canvas_new(512u32, 512u32, col_midtone())
+    let rgh = canvas_new(512u32, 512u32, col_gray(212u8))
+    let hgt = canvas_new(512u32, 512u32, col_gray(140u8))
+    let emi = canvas_new(16u32, 16u32, col_black())
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.18, 0.82, 1.00, col_chalk(), 0.22, 10.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.02, 0.20, 0.41, 0.59, Rgba { r: 232u8, g: 228u8, b: 219u8, a: 255u8 }, 0.20, 12.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.41, 0.59, 0.80, 0.98, Rgba { r: 233u8, g: 229u8, b: 220u8, a: 255u8 }, 0.20, 12.0)
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.00, 0.82, 0.18, col_midtone(), 0.28, 14.0)
+    canvas_fill_uv_rect(mut alb, 0.82, 0.00, 1.00, 0.18, col_midtone_dark())
+
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.41, 0.20, 0.98, 0.0045)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.59, 0.02, 0.80, 0.0045)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.024, 0.20, 0.98, 0.0035)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.796, 0.20, 0.98, 0.0035)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.204, 0.02, 0.80, 0.0035)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.976, 0.02, 0.80, 0.0035)
+
+    canvas_bolt_dimple(mut alb, mut hgt, 0.07, 0.25, 0.008)
+    canvas_bolt_dimple(mut alb, mut hgt, 0.36, 0.25, 0.008)
+    canvas_bolt_dimple(mut alb, mut hgt, 0.46, 0.25, 0.008)
+    canvas_bolt_dimple(mut alb, mut hgt, 0.75, 0.25, 0.008)
+    canvas_bolt_dimple(mut alb, mut hgt, 0.07, 0.93, 0.008)
+    canvas_bolt_dimple(mut alb, mut hgt, 0.36, 0.93, 0.008)
+    canvas_bolt_dimple(mut alb, mut hgt, 0.46, 0.93, 0.008)
+    canvas_bolt_dimple(mut alb, mut hgt, 0.75, 0.93, 0.008)
+
+    if with_stripe {
+        canvas_paint_rect(mut alb, mut rgh, 0.115, 0.20, 0.145, 0.98, col_tarmac(), 118u8)
+        canvas_paint_rect(mut alb, mut rgh, 0.675, 0.20, 0.705, 0.98, col_tarmac(), 118u8)
+        canvas_paint_rect(mut alb, mut rgh, 0.155, 0.20, 0.172, 0.98, col_crimson(), 112u8)
+        canvas_paint_rect(mut alb, mut rgh, 0.648, 0.20, 0.665, 0.98, col_crimson(), 112u8)
+
+        canvas_chevron_up(mut alb, mut rgh, 0.41, 0.215, 0.46, 0.075, 0.68, col_tarmac(), 118u8)
+        canvas_chevron_up(mut alb, mut rgh, 0.41, 0.215, 0.63, 0.078, 0.68, col_crimson(), 110u8)
+        canvas_chevron_up(mut alb, mut rgh, 0.41, 0.215, 0.80, 0.075, 0.68, col_tarmac(), 118u8)
+        canvas_chevron_up(mut alb, mut rgh, 0.41, 0.215, 0.95, 0.072, 0.68, col_crimson(), 110u8)
+
+        canvas_seam_v(mut alb, mut rgh, mut hgt, 0.41, 0.20, 0.98, 0.0028)
+        canvas_seam_h(mut alb, mut rgh, mut hgt, 0.59, 0.02, 0.80, 0.0028)
+    }
+
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.41, 0.02, 0.17, 0.004)
+
+    let spec = BakeSpec {
+        name: name.clone(),
+        metallic: 0.0,
+        ao_dist: 0.45,
+        ao_strength: 0.45,
+        noise_scale: 16.0,
+        noise_strength: 0.18,
+        bump_strength: 0.35,
+        bump_dist: 0.012,
+        has_emissive: false,
+        emit_strength: 0.0,
+    }
+    let _ = attach_cycles_shader(s, obj, spec, alb, rgh, hgt, emi)?
+    BuiltAsset { obj, spec }
+}
+
+pub fn build_halfpipe(s: baku.Scene) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    let m = mesh_new()
+    let r = 3.50f32
+    let half_pi = 1.5707963f32
+    let segs: u32 = 8u32
+
+    let zs: Vec<f32> = []
+    let ys: Vec<f32> = []
+    let k: u32 = 0u32
+    while k <= segs {
+        if k == 0u32 {
+            zs.push(2.0)
+            ys.push(0.0)
+        } else if k == segs {
+            zs.push(-1.50)
+            ys.push(3.50)
+        } else {
+            let th = half_pi * k.to_f32() / segs.to_f32()
+            zs.push(2.0 - r * std.f32.sin(th))
+            ys.push(r - r * std.f32.cos(th))
+        }
+        k = k + 1u32
+    }
+    zs.push(-2.0)
+    ys.push(3.50)
+
+    let u0 = 0.02f32
+    let u1 = 0.56f32
+    let v_curve0 = 0.04f32
+    let v_curve1 = 0.84f32
+
+    let i: u32 = 0u32
+    while i < segs {
+        let za = zs[i.to_u64()]
+        let ya = ys[i.to_u64()]
+        let zb = zs[(i + 1u32).to_u64()]
+        let yb = ys[(i + 1u32).to_u64()]
+        let va = lerp_f32(v_curve0, v_curve1, i.to_f32() / segs.to_f32())
+        let vb = lerp_f32(v_curve0, v_curve1, (i + 1u32).to_f32() / segs.to_f32())
+        mesh_add_quad(mut m, pt(-2.0, ya, za), pt(2.0, ya, za), pt(2.0, yb, zb), pt(-2.0, yb, zb), uv(u0, va), uv(u1, va), uv(u1, vb), uv(u0, vb))
+        i = i + 1u32
+    }
+
+    mesh_add_quad(mut m, pt(-2.0, 3.50, -1.50), pt(2.0, 3.50, -1.50), pt(2.0, 3.50, -2.0), pt(-2.0, 3.50, -2.0), uv(u0, 0.87), uv(u1, 0.87), uv(u1, 0.98), uv(u0, 0.98))
+
+    mesh_add_quad(mut m, pt(-2.0, -0.40, 2.0), pt(2.0, -0.40, 2.0), pt(2.0, 0.0, 2.0), pt(-2.0, 0.0, 2.0), uv(0.60, 0.02), uv(0.97, 0.02), uv(0.97, 0.045), uv(0.60, 0.045))
+    mesh_add_quad(mut m, pt(2.0, -0.40, -2.0), pt(-2.0, -0.40, -2.0), pt(-2.0, 3.50, -2.0), pt(2.0, 3.50, -2.0), uv(0.60, 0.055), uv(0.77, 0.055), uv(0.77, 0.085), uv(0.60, 0.085))
+    mesh_add_quad(mut m, pt(-2.0, -0.40, -2.0), pt(2.0, -0.40, -2.0), pt(2.0, -0.40, 2.0), pt(-2.0, -0.40, 2.0), uv(0.80, 0.055), uv(0.97, 0.055), uv(0.97, 0.085), uv(0.80, 0.085))
+
+    let ru0 = 0.60f32
+    let ru1 = 0.97f32
+    let rv0 = 0.54f32
+    let rv1 = 0.96f32
+    let lv0 = 0.10f32
+    let lv1 = 0.50f32
+
+    let c: u32 = 0u32
+    while c <= segs {
+        let z0 = zs[c.to_u64()]
+        let y0 = ys[c.to_u64()]
+        let z1 = zs[(c + 1u32).to_u64()]
+        let y1 = ys[(c + 1u32).to_u64()]
+        let tu0 = lerp_f32(ru0, ru1, (2.0 - z0) / 4.0)
+        let tv0_r = lerp_f32(rv0, rv1, (y0 + 0.40) / 3.90)
+        let tu1 = lerp_f32(ru0, ru1, (2.0 - z1) / 4.0)
+        let tv1_r = lerp_f32(rv0, rv1, (y1 + 0.40) / 3.90)
+        mesh_add_tri(mut m, pt(2.0, -0.40, -2.0), pt(2.0, y1, z1), pt(2.0, y0, z0), uv(ru1, rv0), uv(tu1, tv1_r), uv(tu0, tv0_r))
+
+        let tv0_l = lerp_f32(lv0, lv1, (y0 + 0.40) / 3.90)
+        let tv1_l = lerp_f32(lv0, lv1, (y1 + 0.40) / 3.90)
+        mesh_add_tri(mut m, pt(-2.0, -0.40, -2.0), pt(-2.0, y0, z0), pt(-2.0, y1, z1), uv(ru1, lv0), uv(tu0, tv0_l), uv(tu1, tv1_l))
+        c = c + 1u32
+    }
+    mesh_add_tri(mut m, pt(2.0, -0.40, -2.0), pt(2.0, 0.0, 2.0), pt(2.0, -0.40, 2.0), uv(ru1, rv0), uv(ru0, lerp_f32(rv0, rv1, 0.40 / 3.90)), uv(ru0, rv0))
+    mesh_add_tri(mut m, pt(-2.0, -0.40, -2.0), pt(-2.0, -0.40, 2.0), pt(-2.0, 0.0, 2.0), uv(ru1, lv0), uv(ru0, lv0), uv(ru0, lerp_f32(lv0, lv1, 0.40 / 3.90)))
+
+    let obj = mesh_build(s, "velodrome-halfpipe", m, 38.0)?
+
+    let alb = canvas_new(512u32, 512u32, col_midtone())
+    let rgh = canvas_new(512u32, 512u32, col_gray(210u8))
+    let hgt = canvas_new(512u32, 512u32, col_gray(140u8))
+    let emi = canvas_new(16u32, 16u32, col_black())
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.00, 0.58, 1.00, col_chalk(), 0.22, 11.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.58, 0.09, 1.00, 1.00, col_midtone(), 0.26, 13.0)
+    canvas_fill_uv_rect(mut alb, 0.58, 0.00, 1.00, 0.09, col_midtone_dark())
+
+    canvas_paint_rect(mut alb, mut rgh, 0.01, 0.58, 0.57, 0.775, col_crimson(), 112u8)
+    canvas_paint_rect(mut alb, mut rgh, 0.01, 0.562, 0.57, 0.58, col_tarmac(), 120u8)
+
+    canvas_paint_rect(mut alb, mut rgh, 0.165, 0.58, 0.415, 0.775, col_chalk_light(), 132u8)
+    canvas_chevron_horiz(mut alb, mut rgh, 0.255, 1.0, 0.6775, 0.096, 0.032, 0.56, col_tarmac(), 116u8)
+    canvas_chevron_horiz(mut alb, mut rgh, 0.315, 1.0, 0.6775, 0.096, 0.032, 0.56, col_tarmac(), 116u8)
+    canvas_chevron_horiz(mut alb, mut rgh, 0.375, 1.0, 0.6775, 0.096, 0.032, 0.56, col_tarmac(), 116u8)
+    canvas_chevron_horiz(mut alb, mut rgh, 0.435, 1.0, 0.6775, 0.096, 0.032, 0.56, col_crimson(), 110u8)
+
+    canvas_paint_rect(mut alb, mut rgh, 0.01, 0.812, 0.57, 0.848, col_ink(), 95u8)
+    canvas_paint_rect(mut alb, mut rgh, 0.01, 0.802, 0.57, 0.812, col_midtone(), 130u8)
+
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.29, 0.04, 0.98, 0.004)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.024, 0.04, 0.98, 0.0035)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.556, 0.04, 0.98, 0.0035)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.26, 0.02, 0.56, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.51, 0.02, 0.56, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.87, 0.02, 0.56, 0.004)
+
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.785, 0.10, 0.96, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.74, 0.60, 0.97, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.30, 0.60, 0.97, 0.004)
+
+    let spec = BakeSpec {
+        name: "velodrome-halfpipe",
+        metallic: 0.0,
+        ao_dist: 0.65,
+        ao_strength: 0.52,
+        noise_scale: 14.0,
+        noise_strength: 0.18,
+        bump_strength: 0.35,
+        bump_dist: 0.014,
+        has_emissive: false,
+        emit_strength: 0.0,
+    }
+    let _ = attach_cycles_shader(s, obj, spec, alb, rgh, hgt, emi)?
+    BuiltAsset { obj, spec }
+}
+
+pub fn build_ramp(s: baku.Scene) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    let m = mesh_new()
+    let r = 4.24f32
+    let theta_max = 1.0142751f32
+    let segs: u32 = 8u32
+
+    let zs: Vec<f32> = []
+    let ys: Vec<f32> = []
+    let k: u32 = 0u32
+    while k <= segs {
+        if k == 0u32 {
+            zs.push(2.0)
+            ys.push(0.0)
+        } else if k == segs {
+            zs.push(-1.60)
+            ys.push(2.00)
+        } else {
+            let th = theta_max * k.to_f32() / segs.to_f32()
+            zs.push(2.0 - r * std.f32.sin(th))
+            ys.push(r - r * std.f32.cos(th))
+        }
+        k = k + 1u32
+    }
+    zs.push(-2.0)
+    ys.push(2.00)
+
+    let u0 = 0.02f32
+    let u1 = 0.56f32
+    let v_curve0 = 0.04f32
+    let v_curve1 = 0.84f32
+
+    let i: u32 = 0u32
+    while i < segs {
+        let za = zs[i.to_u64()]
+        let ya = ys[i.to_u64()]
+        let zb = zs[(i + 1u32).to_u64()]
+        let yb = ys[(i + 1u32).to_u64()]
+        let va = lerp_f32(v_curve0, v_curve1, i.to_f32() / segs.to_f32())
+        let vb = lerp_f32(v_curve0, v_curve1, (i + 1u32).to_f32() / segs.to_f32())
+        mesh_add_quad(mut m, pt(-2.0, ya, za), pt(2.0, ya, za), pt(2.0, yb, zb), pt(-2.0, yb, zb), uv(u0, va), uv(u1, va), uv(u1, vb), uv(u0, vb))
+        i = i + 1u32
+    }
+
+    mesh_add_quad(mut m, pt(-2.0, 2.0, -1.60), pt(2.0, 2.0, -1.60), pt(2.0, 2.0, -2.0), pt(-2.0, 2.0, -2.0), uv(u0, 0.87), uv(u1, 0.87), uv(u1, 0.98), uv(u0, 0.98))
+
+    mesh_add_quad(mut m, pt(-2.0, -0.40, 2.0), pt(2.0, -0.40, 2.0), pt(2.0, 0.0, 2.0), pt(-2.0, 0.0, 2.0), uv(0.60, 0.02), uv(0.97, 0.02), uv(0.97, 0.045), uv(0.60, 0.045))
+    mesh_add_quad(mut m, pt(2.0, -0.40, -2.0), pt(-2.0, -0.40, -2.0), pt(-2.0, 2.0, -2.0), pt(2.0, 2.0, -2.0), uv(0.60, 0.055), uv(0.77, 0.055), uv(0.77, 0.085), uv(0.60, 0.085))
+    mesh_add_quad(mut m, pt(-2.0, -0.40, -2.0), pt(2.0, -0.40, -2.0), pt(2.0, -0.40, 2.0), pt(-2.0, -0.40, 2.0), uv(0.80, 0.055), uv(0.97, 0.055), uv(0.97, 0.085), uv(0.80, 0.085))
+
+    let ru0 = 0.60f32
+    let ru1 = 0.97f32
+    let rv0 = 0.54f32
+    let rv1 = 0.96f32
+    let lv0 = 0.10f32
+    let lv1 = 0.50f32
+
+    let c: u32 = 0u32
+    while c <= segs {
+        let z0 = zs[c.to_u64()]
+        let y0 = ys[c.to_u64()]
+        let z1 = zs[(c + 1u32).to_u64()]
+        let y1 = ys[(c + 1u32).to_u64()]
+        let tu0 = lerp_f32(ru0, ru1, (2.0 - z0) / 4.0)
+        let tv0_r = lerp_f32(rv0, rv1, (y0 + 0.40) / 2.40)
+        let tu1 = lerp_f32(ru0, ru1, (2.0 - z1) / 4.0)
+        let tv1_r = lerp_f32(rv0, rv1, (y1 + 0.40) / 2.40)
+        mesh_add_tri(mut m, pt(2.0, -0.40, -2.0), pt(2.0, y1, z1), pt(2.0, y0, z0), uv(ru1, rv0), uv(tu1, tv1_r), uv(tu0, tv0_r))
+
+        let tv0_l = lerp_f32(lv0, lv1, (y0 + 0.40) / 2.40)
+        let tv1_l = lerp_f32(lv0, lv1, (y1 + 0.40) / 2.40)
+        mesh_add_tri(mut m, pt(-2.0, -0.40, -2.0), pt(-2.0, y0, z0), pt(-2.0, y1, z1), uv(ru1, lv0), uv(tu0, tv0_l), uv(tu1, tv1_l))
+        c = c + 1u32
+    }
+    mesh_add_tri(mut m, pt(2.0, -0.40, -2.0), pt(2.0, 0.0, 2.0), pt(2.0, -0.40, 2.0), uv(ru1, rv0), uv(ru0, lerp_f32(rv0, rv1, 0.40 / 2.40)), uv(ru0, rv0))
+    mesh_add_tri(mut m, pt(-2.0, -0.40, -2.0), pt(-2.0, -0.40, 2.0), pt(-2.0, 0.0, 2.0), uv(ru1, lv0), uv(ru0, lv0), uv(ru0, lerp_f32(lv0, lv1, 0.40 / 2.40)))
+
+    let obj = mesh_build(s, "velodrome-ramp", m, 38.0)?
+
+    let alb = canvas_new(512u32, 512u32, col_midtone())
+    let rgh = canvas_new(512u32, 512u32, col_gray(210u8))
+    let hgt = canvas_new(512u32, 512u32, col_gray(140u8))
+    let emi = canvas_new(16u32, 16u32, col_black())
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.00, 0.58, 1.00, col_chalk(), 0.22, 11.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.58, 0.09, 1.00, 1.00, col_midtone(), 0.26, 13.0)
+    canvas_fill_uv_rect(mut alb, 0.58, 0.00, 1.00, 0.09, col_midtone_dark())
+
+    canvas_paint_rect(mut alb, mut rgh, 0.055, 0.04, 0.075, 0.84, col_tarmac(), 118u8)
+    canvas_paint_rect(mut alb, mut rgh, 0.505, 0.04, 0.525, 0.84, col_tarmac(), 118u8)
+
+    canvas_chevron_up(mut alb, mut rgh, 0.29, 0.19, 0.28, 0.068, 0.78, col_tarmac(), 118u8)
+    canvas_chevron_up(mut alb, mut rgh, 0.29, 0.19, 0.43, 0.072, 0.78, col_crimson(), 110u8)
+    canvas_chevron_up(mut alb, mut rgh, 0.29, 0.19, 0.58, 0.068, 0.78, col_tarmac(), 118u8)
+    canvas_chevron_up(mut alb, mut rgh, 0.29, 0.19, 0.73, 0.072, 0.78, col_crimson(), 110u8)
+
+    canvas_paint_rect(mut alb, mut rgh, 0.01, 0.805, 0.57, 0.845, col_crimson(), 108u8)
+    canvas_paint_rect(mut alb, mut rgh, 0.01, 0.790, 0.57, 0.805, col_tarmac(), 116u8)
+
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.29, 0.04, 0.98, 0.0032)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.024, 0.04, 0.98, 0.0035)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.556, 0.04, 0.98, 0.0035)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.44, 0.02, 0.56, 0.0032)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.87, 0.02, 0.56, 0.004)
+
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.785, 0.10, 0.96, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.72, 0.60, 0.97, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.28, 0.60, 0.97, 0.004)
+
+    let spec = BakeSpec {
+        name: "velodrome-ramp",
+        metallic: 0.0,
+        ao_dist: 0.55,
+        ao_strength: 0.50,
+        noise_scale: 14.0,
+        noise_strength: 0.18,
+        bump_strength: 0.35,
+        bump_dist: 0.014,
+        has_emissive: false,
+        emit_strength: 0.0,
+    }
+    let _ = attach_cycles_shader(s, obj, spec, alb, rgh, hgt, emi)?
+    BuiltAsset { obj, spec }
+}
+
+pub fn build_wall(s: baku.Scene) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    let m = mesh_new()
+
+    let uv_parapet = uvr(0.02, 0.02, 0.48, 0.24)
+    let uv_tiers = uvr(0.02, 0.27, 0.48, 0.54)
+    let uv_spine = uvr(0.02, 0.57, 0.48, 0.76)
+    let uv_fascia = uvr(0.02, 0.79, 0.48, 0.98)
+    let uv_rib = uvr(0.52, 0.02, 0.76, 0.98)
+    let uv_under = uvr(0.79, 0.52, 0.98, 0.98)
+    let uv_back = uvr(0.79, 0.02, 0.98, 0.48)
+
+    mesh_add_box_faces(mut m, -2.0, 2.0, 0.0, 0.86, -1.0, 0.38, uv_tiers, uv_back, uv_parapet, uv_back, uv_back, uv_back)
+    mesh_add_box_faces(mut m, -2.0, 2.0, 0.86, 0.98, 0.18, 0.48, uv_fascia, uv_under, uv_parapet, uv_back, uv_back, uv_back)
+
+    mesh_add_box_faces(mut m, -2.0, 2.0, 0.86, 1.38, -1.0, 0.10, uv_tiers, uv_back, uv_tiers, uv_back, uv_back, uv_back)
+    mesh_add_box_faces(mut m, -2.0, 2.0, 1.38, 1.84, -1.0, -0.24, uv_tiers, uv_back, uv_tiers, uv_back, uv_back, uv_back)
+    mesh_add_box_faces(mut m, -2.0, 2.0, 1.84, 2.30, -1.0, -0.56, uv_tiers, uv_back, uv_tiers, uv_back, uv_back, uv_back)
+
+    mesh_add_box_faces(mut m, -2.0, 2.0, 2.30, 3.62, -1.0, -0.74, uv_spine, uv_back, uv_spine, uv_back, uv_back, uv_back)
+
+    let rib_x0: [f32; 3] = [-2.0, -0.14, 1.80]
+    let rib_x1: [f32; 3] = [-1.80, 0.14, 2.0]
+    let r_idx: u64 = 0u64
+    while r_idx < 3u64 {
+        let rx0 = rib_x0[r_idx]
+        let rx1 = rib_x1[r_idx]
+        mesh_add_box_faces(mut m, rx0, rx1, 0.0, 3.65, -0.76, -0.34, uv_rib, uv_back, uv_rib, uv_back, uv_rib, uv_rib)
+        mesh_add_box_faces(mut m, rx0, rx1, 0.0, 1.04, 0.34, 0.56, uv_rib, uv_back, uv_rib, uv_back, uv_rib, uv_rib)
+
+        let p_b0 = pt(rx0, 3.12, -0.74)
+        let p_b1 = pt(rx1, 3.12, -0.74)
+        let p_f0 = pt(rx0, 3.92, 0.90)
+        let p_f1 = pt(rx1, 3.92, 0.90)
+        let p_t0 = pt(rx0, 4.18, 0.90)
+        let p_t1 = pt(rx1, 4.18, 0.90)
+        let p_r0 = pt(rx0, 3.65, -0.74)
+        let p_r1 = pt(rx1, 3.65, -0.74)
+        mesh_add_quad(mut m, p_b0, p_b1, p_f1, p_f0, uv(uv_rib.u0, 0.10), uv(uv_rib.u1, 0.10), uv(uv_rib.u1, 0.45), uv(uv_rib.u0, 0.45))
+        mesh_add_quad(mut m, p_f0, p_f1, p_t1, p_t0, uv(uv_rib.u0, 0.45), uv(uv_rib.u1, 0.45), uv(uv_rib.u1, 0.55), uv(uv_rib.u0, 0.55))
+        mesh_add_quad(mut m, p_b1, p_r1, p_t1, p_f1, uv(uv_rib.u0, 0.55), uv(uv_rib.u1, 0.55), uv(uv_rib.u1, 0.90), uv(uv_rib.u0, 0.90))
+        mesh_add_quad(mut m, p_b0, p_f0, p_t0, p_r0, uv(uv_rib.u0, 0.55), uv(uv_rib.u1, 0.55), uv(uv_rib.u1, 0.90), uv(uv_rib.u0, 0.90))
+        r_idx = r_idx + 1u64
+    }
+
+    let c_bl = pt(-2.0, 3.55, -1.0)
+    let c_br = pt(2.0, 3.55, -1.0)
+    let c_fl = pt(-2.0, 4.12, 1.0)
+    let c_fr = pt(2.0, 4.12, 1.0)
+    let c_tl = pt(-2.0, 4.50, 1.0)
+    let c_tr = pt(2.0, 4.50, 1.0)
+    let c_rl = pt(-2.0, 3.92, -1.0)
+    let c_rr = pt(2.0, 3.92, -1.0)
+
+    mesh_add_quad(mut m, c_fl, c_fr, c_rr, c_rl, uv(uv_fascia.u0, uv_fascia.v0), uv(uv_fascia.u1, uv_fascia.v0), uv(uv_fascia.u1, uv_fascia.v1), uv(uv_fascia.u0, uv_fascia.v1))
+    mesh_add_quad(mut m, c_bl, c_br, c_fr, c_fl, uv(uv_under.u0, uv_under.v0), uv(uv_under.u1, uv_under.v0), uv(uv_under.u1, uv_under.v1), uv(uv_under.u0, uv_under.v1))
+    mesh_add_quad(mut m, c_fl, c_fr, c_tr, c_tl, uv(uv_fascia.u0, uv_fascia.v0), uv(uv_fascia.u1, uv_fascia.v0), uv(uv_fascia.u1, uv_fascia.v1), uv(uv_fascia.u0, uv_fascia.v1))
+    mesh_add_quad(mut m, c_br, c_bl, c_rl, c_rr, uv(uv_back.u0, uv_back.v0), uv(uv_back.u1, uv_back.v0), uv(uv_back.u1, uv_back.v1), uv(uv_back.u0, uv_back.v1))
+    mesh_add_quad(mut m, c_br, c_rr, c_tr, c_fr, uv(uv_rib.u0, 0.02), uv(uv_rib.u1, 0.02), uv(uv_rib.u1, 0.25), uv(uv_rib.u0, 0.25))
+    mesh_add_quad(mut m, c_bl, c_fl, c_tl, c_rl, uv(uv_rib.u0, 0.02), uv(uv_rib.u1, 0.02), uv(uv_rib.u1, 0.25), uv(uv_rib.u0, 0.25))
+
+    mesh_add_box_faces(mut m, -2.0, 2.0, 3.74, 3.96, 0.05, 0.34, uv_under, uv_under, uv_under, uv_under, uv_under, uv_under)
+
+    let obj = mesh_build(s, "velodrome-wall", m, 0.0)?
+
+    let alb = canvas_new(512u32, 512u32, col_midtone())
+    let rgh = canvas_new(512u32, 512u32, col_gray(215u8))
+    let hgt = canvas_new(512u32, 512u32, col_gray(140u8))
+    let emi = canvas_new(16u32, 16u32, col_black())
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.00, 0.50, 0.26, col_chalk(), 0.14, 10.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.26, 0.50, 0.55, Rgba { r: 214u8, g: 211u8, b: 204u8, a: 255u8 }, 0.14, 10.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.55, 0.50, 0.77, col_ink(), 0.10, 10.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.77, 0.50, 1.00, col_chalk_light(), 0.12, 8.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.50, 0.00, 0.78, 1.00, Rgba { r: 206u8, g: 203u8, b: 196u8, a: 255u8 }, 0.14, 10.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.78, 0.50, 1.00, 1.00, col_midtone_dark(), 0.14, 10.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.78, 0.00, 1.00, 0.50, col_midtone(), 0.14, 10.0)
+
+    canvas_paint_rect(mut alb, mut rgh, 0.02, 0.165, 0.48, 0.195, col_crimson(), 112u8)
+    canvas_paint_rect(mut alb, mut rgh, 0.02, 0.150, 0.48, 0.165, col_tarmac(), 120u8)
+
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.25, 0.02, 0.98, 0.004)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.135, 0.02, 0.98, 0.003)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.365, 0.02, 0.98, 0.003)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.40, 0.02, 0.48, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.88, 0.02, 0.48, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.35, 0.52, 0.76, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.68, 0.52, 0.76, 0.004)
+
+    let spec = BakeSpec {
+        name: "velodrome-wall",
+        metallic: 0.0,
+        ao_dist: 0.85,
+        ao_strength: 0.62,
+        noise_scale: 12.0,
+        noise_strength: 0.12,
+        bump_strength: 0.24,
+        bump_dist: 0.012,
+        has_emissive: false,
+        emit_strength: 0.0,
+    }
+    let _ = attach_cycles_shader(s, obj, spec, alb, rgh, hgt, emi)?
+    BuiltAsset { obj, spec }
+}
