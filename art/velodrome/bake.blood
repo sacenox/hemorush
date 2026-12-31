@@ -1,0 +1,156 @@
+namespace velodrome
+
+pub struct BakeSpec {
+    pub name: str
+    pub metallic: f32
+    pub ao_dist: f32
+    pub ao_strength: f32
+    pub noise_scale: f32
+    pub noise_strength: f32
+    pub bump_strength: f32
+    pub bump_dist: f32
+    pub has_emissive: bool
+    pub emit_strength: f32
+}
+
+pub fn attach_cycles_shader(s: baku.Scene, obj: baku.Obj, spec: BakeSpec, albedo_c: Canvas, rough_c: Canvas, height_c: Canvas, emit_c: Canvas) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let img_alb = s.image_from_rgba8("${spec.name}_src_alb", albedo_c.w, albedo_c.h, albedo_c.data.view_of(), baku.ColorSpace { space: "sRGB", alpha: "straight" })?
+    let img_rgh = s.image_from_rgba8("${spec.name}_src_rgh", rough_c.w, rough_c.h, rough_c.data.view_of(), baku.ColorSpace { space: "Non-Color", alpha: "straight" })?
+    let img_hgt = s.image_from_rgba8("${spec.name}_src_hgt", height_c.w, height_c.h, height_c.data.view_of(), baku.ColorSpace { space: "Non-Color", alpha: "straight" })?
+
+    let g = s.graph("${spec.name}_CyclesMat")?
+    let tex_alb = g.image_tex_id(img_alb, "sRGB")?.uv_map("UVMap")?
+    let tex_rgh = g.image_tex_id(img_rgh, "Non-Color")?.uv_map("UVMap")?
+    let tex_hgt = g.image_tex_id(img_hgt, "Non-Color")?.uv_map("UVMap")?
+
+    let noise = g.noise(spec.noise_scale, 4.0, 0.55)?
+    let n_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.20, color: [0.95, 0.94, 0.93, 1.0] },
+        baku.RampStop { pos: 0.78, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("fac", noise, "fac")?
+    let mix_noise = g.mix_color("MULTIPLY", spec.noise_strength)?
+        .input("color1", tex_alb, "color")?
+        .input("color2", n_ramp, "color")?
+
+    let ao = g.ao(spec.ao_dist, 16)?
+    let ao_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.0, color: [0.16, 0.17, 0.20, 1.0] },
+        baku.RampStop { pos: 0.42, color: [0.82, 0.82, 0.84, 1.0] },
+        baku.RampStop { pos: 0.76, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("fac", ao, "ao")?
+    let base_out = g.mix_color("MULTIPLY", spec.ao_strength)?
+        .input("color1", mix_noise, "color")?
+        .input("color2", ao_ramp, "color")?
+
+    let bump = g.bump(spec.bump_strength, spec.bump_dist)?.input("height", tex_hgt, "color")?
+
+    let bsdf = g.bsdf()
+        .float("metallic", spec.metallic)?
+        .input("base_color", base_out, "color")?
+        .input("roughness", tex_rgh, "color")?
+        .input("normal", bump, "normal")?
+
+    if spec.has_emissive {
+        let img_emi = s.image_from_rgba8("${spec.name}_src_emi", emit_c.w, emit_c.h, emit_c.data.view_of(), baku.ColorSpace { space: "sRGB", alpha: "straight" })?
+        let tex_emi = g.image_tex_id(img_emi, "sRGB")?.uv_map("UVMap")?
+        let _ = bsdf.input("emission_color", tex_emi, "color")?.float("emission_strength", spec.emit_strength)?
+    }
+
+    let _ = obj.mat(g.mat)?
+    g.mat
+}
+
+pub fn bake_and_export(s: baku.Scene, obj: baku.Obj, spec: BakeSpec, out_glb: str, tmp_dir: str, device: str) needs { baku.Baku } fails { baku.BaError } {
+    let p_alb = "${tmp_dir}/${spec.name}_albedo.png"
+    let p_rgh = "${tmp_dir}/${spec.name}_rough.png"
+    let p_nrm = "${tmp_dir}/${spec.name}_normal.png"
+    let p_emi = "${tmp_dir}/${spec.name}_emit.png"
+
+    obj.bake(baku.BakeOptions {
+        kind: .Diffuse,
+        pass_filter: [.Color],
+        uv_layer: "UVMap",
+        width: 512u32,
+        height: 512u32,
+        samples: 24u32,
+        margin: 4u32,
+        margin_type: .AdjacentFaces,
+        device: device.clone(),
+        format: .Png8,
+        path: p_alb.clone(),
+        image_name: "${spec.name}_BakeAlb",
+    })?
+
+    obj.bake(baku.BakeOptions {
+        kind: .Roughness,
+        uv_layer: "UVMap",
+        width: 512u32,
+        height: 512u32,
+        samples: 8u32,
+        margin: 4u32,
+        margin_type: .AdjacentFaces,
+        device: device.clone(),
+        format: .Png8,
+        path: p_rgh.clone(),
+        image_name: "${spec.name}_BakeRgh",
+    })?
+
+    obj.bake(baku.BakeOptions {
+        kind: .Normal,
+        uv_layer: "UVMap",
+        width: 512u32,
+        height: 512u32,
+        samples: 8u32,
+        margin: 4u32,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        device: device.clone(),
+        format: .Png8,
+        path: p_nrm.clone(),
+        image_name: "${spec.name}_BakeNrm",
+    })?
+
+    if spec.has_emissive {
+        obj.bake(baku.BakeOptions {
+            kind: .Emit,
+            uv_layer: "UVMap",
+            width: 512u32,
+            height: 512u32,
+            samples: 8u32,
+            margin: 4u32,
+            margin_type: .AdjacentFaces,
+            device: device.clone(),
+            format: .Png8,
+            path: p_emi.clone(),
+            image_name: "${spec.name}_BakeEmi",
+        })?
+    }
+
+    let g = s.graph("${spec.name}_BakedMat")?
+    let t_alb = g.image_tex(p_alb, "sRGB")?.uv_map("UVMap")?
+    let t_rgh = g.image_tex(p_rgh, "Non-Color")?.uv_map("UVMap")?
+    let t_nrm = g.image_tex(p_nrm, "Non-Color")?.uv_map("UVMap")?
+    let n_map = g.normal_map(1.0, "TANGENT")?.input("color", t_nrm, "color")?
+
+    let bsdf = g.bsdf()
+        .float("metallic", spec.metallic)?
+        .input("base_color", t_alb, "color")?
+        .input("roughness", t_rgh, "color")?
+        .input("normal", n_map, "normal")?
+
+    if spec.has_emissive {
+        let t_emi = g.image_tex(p_emi, "sRGB")?.uv_map("UVMap")?
+        let _ = bsdf.input("emission_color", t_emi, "color")?.float("emission_strength", spec.emit_strength)?
+    }
+
+    let _ = obj.clear_materials()?
+    let _ = obj.mat(g.mat)?
+
+    s.export_asset_ex(out_glb, baku.ExportOptions {
+        animations: false,
+        cameras: false,
+        lights: false,
+        y_up: true,
+        objects: [spec.name.clone()],
+    })?
+}

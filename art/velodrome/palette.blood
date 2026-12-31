@@ -1,0 +1,485 @@
+namespace velodrome
+
+pub struct Rgba {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+    pub a: u8
+}
+
+pub fn col_chalk() -> Rgba { Rgba { r: 238u8, g: 234u8, b: 226u8, a: 255u8 } }
+pub fn col_chalk_light() -> Rgba { Rgba { r: 245u8, g: 242u8, b: 236u8, a: 255u8 } }
+pub fn col_midtone() -> Rgba { Rgba { r: 184u8, g: 182u8, b: 176u8, a: 255u8 } }
+pub fn col_midtone_dark() -> Rgba { Rgba { r: 148u8, g: 147u8, b: 143u8, a: 255u8 } }
+pub fn col_ink() -> Rgba { Rgba { r: 40u8, g: 43u8, b: 48u8, a: 255u8 } }
+pub fn col_tarmac() -> Rgba { Rgba { r: 18u8, g: 20u8, b: 23u8, a: 255u8 } }
+pub fn col_crimson() -> Rgba { Rgba { r: 214u8, g: 18u8, b: 18u8, a: 255u8 } }
+pub fn col_crimson_deep() -> Rgba { Rgba { r: 142u8, g: 14u8, b: 18u8, a: 255u8 } }
+pub fn col_crimson_hot() -> Rgba { Rgba { r: 255u8, g: 85u8, b: 64u8, a: 255u8 } }
+pub fn col_black() -> Rgba { Rgba { r: 0u8, g: 0u8, b: 0u8, a: 255u8 } }
+pub fn col_white() -> Rgba { Rgba { r: 255u8, g: 255u8, b: 255u8, a: 255u8 } }
+pub fn col_gray(v: u8) -> Rgba { Rgba { r: v, g: v, b: v, a: 255u8 } }
+
+pub fn clamp01(v: f32) -> f32 {
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+pub fn clamp_u8(v: f32) -> u8 {
+    let c = clamp01(v) * 255.0 + 0.5
+    if c >= 255.0 { 255u8 } else if c <= 0.0 { 0u8 } else { c.to_u32().to_u8() }
+}
+
+pub fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub fn lerp_rgba(a: Rgba, b: Rgba, t: f32) -> Rgba {
+    let k = clamp01(t)
+    Rgba {
+        r: clamp_u8(lerp_f32(a.r.to_f32() / 255.0, b.r.to_f32() / 255.0, k)),
+        g: clamp_u8(lerp_f32(a.g.to_f32() / 255.0, b.g.to_f32() / 255.0, k)),
+        b: clamp_u8(lerp_f32(a.b.to_f32() / 255.0, b.b.to_f32() / 255.0, k)),
+        a: 255u8,
+    }
+}
+
+pub fn hash2(ix: i32, iy: i32) -> f32 {
+    let s = std.f32.sin(ix.to_f32() * 127.1 + iy.to_f32() * 311.7) * 43758.5453
+    s - std.f32.floor(s)
+}
+
+pub fn value_noise(x: f32, y: f32) -> f32 {
+    let fx = std.f32.floor(x)
+    let fy = std.f32.floor(y)
+    let ix = fx.to_i32()
+    let iy = fy.to_i32()
+    let tx = x - fx
+    let ty = y - fy
+    let sx = tx * tx * (3.0 - 2.0 * tx)
+    let sy = ty * ty * (3.0 - 2.0 * ty)
+    let v00 = hash2(ix, iy)
+    let v10 = hash2(ix + 1, iy)
+    let v01 = hash2(ix, iy + 1)
+    let v11 = hash2(ix + 1, iy + 1)
+    lerp_f32(lerp_f32(v00, v10, sx), lerp_f32(v01, v11, sx), sy)
+}
+
+pub fn concrete_grain(u: f32, v: f32, scale: f32) -> f32 {
+    let n1 = value_noise(u * scale, v * scale)
+    let n2 = value_noise(u * scale * 2.3 + 17.1, v * scale * 2.3 + 9.4)
+    let n3 = value_noise(u * scale * 5.7 + 31.3, v * scale * 5.7 + 43.7)
+    n1 * 0.55 + n2 * 0.30 + n3 * 0.15
+}
+
+pub fn sd_box(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32) -> f32 {
+    let dx = std.f32.abs(px - cx) - hx
+    let dy = std.f32.abs(py - cy) - hy
+    let ox = if dx > 0.0 { dx } else { 0.0 }
+    let oy = if dy > 0.0 { dy } else { 0.0 }
+    let out_d = std.f32.sqrt(ox * ox + oy * oy)
+    let max_d = if dx > dy { dx } else { dy }
+    let in_d = if max_d < 0.0 { max_d } else { 0.0 }
+    out_d + in_d
+}
+
+pub fn sd_rbox(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
+    sd_box(px, py, cx, cy, hx - r, hy - r) - r
+}
+
+pub fn sd_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let pax = px - ax
+    let pay = py - ay
+    let bax = bx - ax
+    let bay = by - ay
+    let denom = bax * bax + bay * bay
+    let h = if denom > 0.000001 { clamp01((pax * bax + pay * bay) / denom) } else { 0.0 }
+    let dx = pax - bax * h
+    let dy = pay - bay * h
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+pub fn sd_circle(px: f32, py: f32, cx: f32, cy: f32, r: f32) -> f32 {
+    let dx = px - cx
+    let dy = py - cy
+    std.f32.sqrt(dx * dx + dy * dy) - r
+}
+
+pub fn smin(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+pub fn smax(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+pub fn sd_digit(d: i32, x: f32, y: f32) -> f32 {
+    if d == 0 {
+        let outer = sd_rbox(x, y, 0.50, 0.50, 0.42, 0.50, 0.28)
+        let inner = sd_rbox(x, y, 0.50, 0.50, 0.19, 0.31, 0.12)
+        return smax(outer, -inner)
+    }
+    if d == 1 {
+        let stem = sd_box(x, y, 0.56, 0.50, 0.13, 0.50)
+        let flag = sd_segment(x, y, 0.24, 0.77, 0.54, 0.90) - 0.092
+        let f_trim = smax(flag, smax(y - 1.0, 0.18 - x))
+        return smin(stem, f_trim)
+    }
+    if d == 2 {
+        let base = sd_box(x, y, 0.50, 0.095, 0.43, 0.095)
+        let diag = sd_segment(x, y, 0.16, 0.15, 0.81, 0.62) - 0.102
+        let outer_arch = sd_rbox(x, y, 0.50, 0.70, 0.42, 0.30, 0.27)
+        let inner_arch = sd_rbox(x, y, 0.50, 0.67, 0.20, 0.13, 0.11)
+        let arch_ring = smax(outer_arch, -inner_arch)
+        let cut_bot = sd_box(x, y, 0.42, 0.32, 0.55, 0.33)
+        let cut_mid = sd_box(x, y, 0.50, 0.58, 0.16, 0.10)
+        let arch = smax(arch_ring, -smin(cut_bot, cut_mid))
+        let body = smin(base, smin(diag, arch))
+        let bounds = sd_box(x, y, 0.50, 0.50, 0.44, 0.50)
+        return smax(body, bounds)
+    }
+    if d == 4 {
+        let stem = sd_box(x, y, 0.69, 0.50, 0.125, 0.50)
+        let bar = sd_box(x, y, 0.50, 0.31, 0.44, 0.095)
+        let diag = sd_segment(x, y, 0.13, 0.34, 0.66, 0.94) - 0.105
+        let bounds = sd_box(x, y, 0.50, 0.50, 0.45, 0.50)
+        return smax(smin(stem, smin(bar, diag)), bounds)
+    }
+    if d == 5 {
+        let top_bar = sd_box(x, y, 0.51, 0.905, 0.36, 0.095)
+        let left_stem = sd_box(x, y, 0.26, 0.72, 0.11, 0.27)
+        let outer_bowl = sd_rbox(x, y, 0.50, 0.32, 0.42, 0.32, 0.24)
+        let inner_bowl = sd_rbox(x, y, 0.48, 0.32, 0.20, 0.14, 0.10)
+        let ring = smax(outer_bowl, -inner_bowl)
+        let open_left = sd_box(x, y, 0.16, 0.33, 0.26, 0.14)
+        let bowl = smax(ring, -open_left)
+        return smin(top_bar, smin(left_stem, bowl))
+    }
+    if d == 6 {
+        let outer_all = sd_rbox(x, y, 0.50, 0.50, 0.42, 0.50, 0.28)
+        let inner_top = sd_rbox(x, y, 0.58, 0.70, 0.26, 0.14, 0.09)
+        let open_tr = sd_box(x, y, 0.80, 0.69, 0.26, 0.14)
+        let upper = smax(outer_all, -smin(inner_top, open_tr))
+        let inner_bot = sd_rbox(x, y, 0.50, 0.31, 0.19, 0.14, 0.10)
+        return smax(upper, -inner_bot)
+    }
+    1.0
+}
+
+pub struct Canvas {
+    pub w: u32
+    pub h: u32
+    pub data: Vec<u8>
+}
+
+pub fn canvas_new(w: u32, h: u32, fill: Rgba) -> Canvas {
+    let total = w.to_u64() * h.to_u64() * 4u64
+    let data: Vec<u8> = Vec.filled(total, 255u8)
+    let i: u64 = 0u64
+    while i < total {
+        data[i] = fill.r
+        data[i + 1u64] = fill.g
+        data[i + 2u64] = fill.b
+        data[i + 3u64] = fill.a
+        i = i + 4u64
+    }
+    Canvas { w, h, data }
+}
+
+pub fn canvas_set(mut c: Canvas, px: u32, py: u32, col: Rgba) {
+    if px >= c.w || py >= c.h { return }
+    let idx = (py.to_u64() * c.w.to_u64() + px.to_u64()) * 4u64
+    c.data[idx] = col.r
+    c.data[idx + 1u64] = col.g
+    c.data[idx + 2u64] = col.b
+    c.data[idx + 3u64] = col.a
+}
+
+pub fn canvas_blend(mut c: Canvas, px: u32, py: u32, col: Rgba, alpha: f32) {
+    if px >= c.w || py >= c.h { return }
+    let k = clamp01(alpha)
+    if k <= 0.001 { return }
+    let idx = (py.to_u64() * c.w.to_u64() + px.to_u64()) * 4u64
+    let cur = Rgba { r: c.data[idx], g: c.data[idx + 1u64], b: c.data[idx + 2u64], a: 255u8 }
+    let out = lerp_rgba(cur, col, k)
+    c.data[idx] = out.r
+    c.data[idx + 1u64] = out.g
+    c.data[idx + 2u64] = out.b
+    c.data[idx + 3u64] = 255u8
+}
+
+pub fn canvas_fill_uv_rect(mut c: Canvas, u0: f32, v0: f32, u1: f32, v1: f32, col: Rgba) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let x0 = (clamp01(u0) * wf).to_u32()
+    let x1 = (clamp01(u1) * wf).to_u32()
+    let y0 = (clamp01(1.0 - v1) * hf).to_u32()
+    let y1 = (clamp01(1.0 - v0) * hf).to_u32()
+    let py = y0
+    while py < y1 && py < c.h {
+        let px = x0
+        while px < x1 && px < c.w {
+            canvas_set(mut c, px, py, col)
+            px = px + 1u32
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_concrete_rect(mut c: Canvas, mut rough: Canvas, mut height: Canvas, u0: f32, v0: f32, u1: f32, v1: f32, base: Rgba, grain_amt: f32, scale: f32) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let x0 = (clamp01(u0) * wf).to_u32()
+    let x1 = (clamp01(u1) * wf).to_u32()
+    let y0 = (clamp01(1.0 - v1) * hf).to_u32()
+    let y1 = (clamp01(1.0 - v0) * hf).to_u32()
+    let dark = col_midtone()
+    let light = col_chalk_light()
+    let py = y0
+    while py < y1 && py < c.h {
+        let v = 1.0 - (py.to_f32() + 0.5) / hf
+        let px = x0
+        while px < x1 && px < c.w {
+            let u = (px.to_f32() + 0.5) / wf
+            let g = concrete_grain(u, v, scale)
+            let centered = (g - 0.5) * 2.0
+            let col = if centered < 0.0 {
+                lerp_rgba(base, dark, (-centered) * grain_amt)
+            } else {
+                lerp_rgba(base, light, centered * grain_amt * 0.5)
+            }
+            canvas_set(mut c, px, py, col)
+            let rv = clamp_u8(0.80 + (g - 0.5) * 0.14)
+            canvas_set(mut rough, px, py, col_gray(rv))
+            let hv = clamp_u8(0.55 + (g - 0.5) * 0.10)
+            canvas_set(mut height, px, py, col_gray(hv))
+            px = px + 1u32
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_seam_v(mut c: Canvas, mut rough: Canvas, mut height: Canvas, u_pos: f32, v0: f32, v1: f32, half_w: f32) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let x0 = (clamp01(u_pos - half_w * 2.5) * wf).to_u32()
+    let x1 = (clamp01(u_pos + half_w * 2.5) * wf).to_u32() + 1u32
+    let y0 = (clamp01(1.0 - v1) * hf).to_u32()
+    let y1 = (clamp01(1.0 - v0) * hf).to_u32()
+    let ink = col_ink()
+    let py = y0
+    while py < y1 && py < c.h {
+        let px = x0
+        while px < x1 && px < c.w {
+            let u = (px.to_f32() + 0.5) / wf
+            let d = std.f32.abs(u - u_pos)
+            if d < half_w * 2.2 {
+                let core = clamp01(1.0 - d / half_w)
+                let halo = clamp01(1.0 - d / (half_w * 2.2)) * 0.25
+                let k = if core > halo { core * 0.85 } else { halo }
+                canvas_blend(mut c, px, py, ink, k)
+                let hv = clamp_u8(0.55 - core * 0.48)
+                canvas_blend(mut height, px, py, col_gray(hv), clamp01(core + 0.2))
+                canvas_blend(mut rough, px, py, col_gray(235u8), core * 0.8)
+            }
+            px = px + 1u32
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_seam_h(mut c: Canvas, mut rough: Canvas, mut height: Canvas, v_pos: f32, u0: f32, u1: f32, half_w: f32) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let x0 = (clamp01(u0) * wf).to_u32()
+    let x1 = (clamp01(u1) * wf).to_u32()
+    let y0 = (clamp01(1.0 - (v_pos + half_w * 2.5)) * hf).to_u32()
+    let y1 = (clamp01(1.0 - (v_pos - half_w * 2.5)) * hf).to_u32() + 1u32
+    let ink = col_ink()
+    let py = y0
+    while py < y1 && py < c.h {
+        let v = 1.0 - (py.to_f32() + 0.5) / hf
+        let d = std.f32.abs(v - v_pos)
+        if d < half_w * 2.2 {
+            let core = clamp01(1.0 - d / half_w)
+            let halo = clamp01(1.0 - d / (half_w * 2.2)) * 0.25
+            let k = if core > halo { core * 0.85 } else { halo }
+            let hv = clamp_u8(0.55 - core * 0.48)
+            let px = x0
+            while px < x1 && px < c.w {
+                canvas_blend(mut c, px, py, ink, k)
+                canvas_blend(mut height, px, py, col_gray(hv), clamp01(core + 0.2))
+                canvas_blend(mut rough, px, py, col_gray(235u8), core * 0.8)
+                px = px + 1u32
+            }
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_paint_rect(mut c: Canvas, mut rough: Canvas, u0: f32, v0: f32, u1: f32, v1: f32, col: Rgba, rough_u8: u8) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let x0 = (clamp01(u0) * wf).to_u32()
+    let x1 = (clamp01(u1) * wf).to_u32()
+    let y0 = (clamp01(1.0 - v1) * hf).to_u32()
+    let y1 = (clamp01(1.0 - v0) * hf).to_u32()
+    let py = y0
+    while py < y1 && py < c.h {
+        let px = x0
+        while px < x1 && px < c.w {
+            canvas_set(mut c, px, py, col)
+            canvas_set(mut rough, px, py, col_gray(rough_u8))
+            px = px + 1u32
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_chevron_up(mut c: Canvas, mut rough: Canvas, u_center: f32, half_span: f32, v_apex: f32, thickness: f32, slope: f32, col: Rgba, rough_u8: u8) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let u0 = clamp01(u_center - half_span - 0.01)
+    let u1 = clamp01(u_center + half_span + 0.01)
+    let v_min = clamp01(v_apex - half_span * slope - thickness - 0.01)
+    let v_max = clamp01(v_apex + 0.01)
+    let x0 = (u0 * wf).to_u32()
+    let x1 = (u1 * wf).to_u32() + 1u32
+    let y0 = (clamp01(1.0 - v_max) * hf).to_u32()
+    let y1 = (clamp01(1.0 - v_min) * hf).to_u32() + 1u32
+    let aa = 1.5 / wf
+    let py = y0
+    while py < y1 && py < c.h {
+        let v = 1.0 - (py.to_f32() + 0.5) / hf
+        let px = x0
+        while px < x1 && px < c.w {
+            let u = (px.to_f32() + 0.5) / wf
+            let du = std.f32.abs(u - u_center)
+            if du <= half_span + aa {
+                let top_v = v_apex - du * slope
+                let bot_v = top_v - thickness
+                let d_top = v - top_v
+                let d_bot = bot_v - v
+                let d_side = du - half_span
+                let d = smax(d_side, smax(d_top, d_bot))
+                let cov = clamp01(0.5 - d / aa)
+                if cov > 0.001 {
+                    canvas_blend(mut c, px, py, col, cov)
+                    canvas_blend(mut rough, px, py, col_gray(rough_u8), cov)
+                }
+            }
+            px = px + 1u32
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_chevron_horiz(mut c: Canvas, mut rough: Canvas, u_apex: f32, dir: f32, v_center: f32, half_h: f32, thickness: f32, slope: f32, col: Rgba, rough_u8: u8) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let span = half_h * slope + thickness + 0.01
+    let u0 = clamp01(u_apex - span)
+    let u1 = clamp01(u_apex + span)
+    let v0 = clamp01(v_center - half_h - 0.01)
+    let v1 = clamp01(v_center + half_h + 0.01)
+    let x0 = (u0 * wf).to_u32()
+    let x1 = (u1 * wf).to_u32() + 1u32
+    let y0 = (clamp01(1.0 - v1) * hf).to_u32()
+    let y1 = (clamp01(1.0 - v0) * hf).to_u32() + 1u32
+    let aa = 1.5 / wf
+    let py = y0
+    while py < y1 && py < c.h {
+        let v = 1.0 - (py.to_f32() + 0.5) / hf
+        let dv = std.f32.abs(v - v_center)
+        if dv <= half_h + aa {
+            let px = x0
+            while px < x1 && px < c.w {
+                let u = (px.to_f32() + 0.5) / wf
+                let du = (u - u_apex) * dir
+                let front = -dv * slope
+                let back = front - thickness
+                let d_front = du - front
+                let d_back = back - du
+                let d_side = dv - half_h
+                let d = smax(d_side, smax(d_front, d_back))
+                let cov = clamp01(0.5 - d / aa)
+                if cov > 0.001 {
+                    canvas_blend(mut c, px, py, col, cov)
+                    canvas_blend(mut rough, px, py, col_gray(rough_u8), cov)
+                }
+                px = px + 1u32
+            }
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_draw_digits(mut c: Canvas, mut rough: Canvas, digits: [i32], u0: f32, v0: f32, u1: f32, v1: f32, col: Rgba, rough_u8: u8) {
+    let count = digits.len
+    if count == 0u64 { return }
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let total_u = u1 - u0
+    let gap = total_u * 0.055
+    let slot_w = (total_u - gap * (count.to_f32() - 1.0)) / count.to_f32()
+    let slot_h = v1 - v0
+    let x0 = (clamp01(u0 - 0.005) * wf).to_u32()
+    let x1 = (clamp01(u1 + 0.005) * wf).to_u32() + 1u32
+    let y0 = (clamp01(1.0 - (v1 + 0.005)) * hf).to_u32()
+    let y1 = (clamp01(1.0 - (v0 - 0.005)) * hf).to_u32() + 1u32
+    let aa = 1.6 / (slot_w * wf)
+    let py = y0
+    while py < y1 && py < c.h {
+        let v = 1.0 - (py.to_f32() + 0.5) / hf
+        let ny = (v - v0) / slot_h
+        if ny >= -0.05 && ny <= 1.05 {
+            let px = x0
+            while px < x1 && px < c.w {
+                let u = (px.to_f32() + 0.5) / wf
+                let best_d = 10.0f32
+                let i: u64 = 0u64
+                while i < count {
+                    let du0 = u0 + i.to_f32() * (slot_w + gap)
+                    let nx = (u - du0) / slot_w
+                    if nx >= -0.08 && nx <= 1.08 {
+                        let d = sd_digit(digits[i], nx, ny)
+                        if d < best_d { best_d = d }
+                    }
+                    i = i + 1u64
+                }
+                let cov = clamp01(0.5 - best_d / aa)
+                if cov > 0.001 {
+                    canvas_blend(mut c, px, py, col, cov)
+                    canvas_blend(mut rough, px, py, col_gray(rough_u8), cov)
+                }
+                px = px + 1u32
+            }
+        }
+        py = py + 1u32
+    }
+}
+
+pub fn canvas_bolt_dimple(mut c: Canvas, mut height: Canvas, u_c: f32, v_c: f32, r: f32) {
+    let wf = c.w.to_f32()
+    let hf = c.h.to_f32()
+    let x0 = (clamp01(u_c - r * 1.5) * wf).to_u32()
+    let x1 = (clamp01(u_c + r * 1.5) * wf).to_u32() + 1u32
+    let y0 = (clamp01(1.0 - (v_c + r * 1.5)) * hf).to_u32()
+    let y1 = (clamp01(1.0 - (v_c - r * 1.5)) * hf).to_u32() + 1u32
+    let ink = col_ink()
+    let py = y0
+    while py < y1 && py < c.h {
+        let v = 1.0 - (py.to_f32() + 0.5) / hf
+        let px = x0
+        while px < x1 && px < c.w {
+            let u = (px.to_f32() + 0.5) / wf
+            let d = sd_circle(u, v, u_c, v_c, r)
+            if d < r * 0.4 {
+                let cov = clamp01(0.5 - d / (r * 0.4))
+                canvas_blend(mut c, px, py, ink, cov * 0.65)
+                canvas_blend(mut height, px, py, col_gray(36u8), cov)
+            }
+            px = px + 1u32
+        }
+        py = py + 1u32
+    }
+}

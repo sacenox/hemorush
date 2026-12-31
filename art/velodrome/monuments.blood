@@ -1,0 +1,376 @@
+namespace velodrome
+
+pub struct PylonConfig {
+    pub name: str
+    pub base_hw: f32
+    pub shaft_hw: f32
+    pub total_h: f32
+    pub base_h: f32
+    pub chamfer_h: f32
+    pub mark_y: f32
+    pub plaque_hh: f32
+    pub ch_w: f32
+    pub ch_d: f32
+    pub pipe_r: f32
+    pub clamp_step: f32
+    pub num_color: Rgba
+    pub digits: Vec<i32>
+}
+
+pub fn build_pylon(s: baku.Scene, cfg: PylonConfig) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    let m = mesh_new()
+
+    let uv_num = uvr(0.02, 0.64, 0.72, 0.98)
+    let uv_base_front = uvr(0.02, 0.30, 0.72, 0.61)
+    let uv_shaft_fb = uvr(0.02, 0.02, 0.44, 0.27)
+    let uv_shaft_lr = uvr(0.46, 0.02, 0.72, 0.27)
+    let uv_ch = uvr(0.75, 0.02, 0.85, 0.60)
+    let uv_clamp = uvr(0.75, 0.64, 0.85, 0.82)
+    let uv_pipe = uvr(0.87, 0.02, 0.98, 0.98)
+
+    let bw = cfg.base_hw
+    let sw = cfg.shaft_hw
+    let bh = cfg.base_h
+    let ch = cfg.chamfer_h
+    let b_top = bh - ch
+    let py0 = cfg.mark_y - cfg.plaque_hh
+    let py1 = cfg.mark_y + cfg.plaque_hh
+    let th = cfg.total_h
+    let cw = cfg.ch_w
+    let cz_back = sw - cfg.ch_d
+
+    let u_left_end = lerp_f32(uv_base_front.u0, uv_base_front.u1, (bw - cw) / (2.0 * bw))
+    let u_right_start = lerp_f32(uv_base_front.u0, uv_base_front.u1, (bw + cw) / (2.0 * bw))
+    let uv_bf_l = uvr(uv_base_front.u0, uv_base_front.v0, u_left_end, uv_base_front.v1)
+    let uv_bf_r = uvr(u_right_start, uv_base_front.v0, uv_base_front.u1, uv_base_front.v1)
+
+    mesh_add_box_faces(mut m, -bw, bw, 0.0, b_top, -bw, cz_back, uv_shaft_lr, uv_shaft_lr, uv_ch, uv_shaft_fb, uv_shaft_lr, uv_shaft_lr)
+    mesh_add_box_faces(mut m, -bw, -cw, 0.0, b_top, cz_back, bw, uv_shaft_lr, uv_shaft_lr, uv_bf_l, uv_ch, uv_ch, uv_shaft_lr)
+    mesh_add_box_faces(mut m, cw, bw, 0.0, b_top, cz_back, bw, uv_shaft_lr, uv_shaft_lr, uv_bf_r, uv_ch, uv_shaft_lr, uv_ch)
+
+    mesh_add_quad(mut m, pt(-bw, b_top, bw), pt(-cw, b_top, bw), pt(-cw, bh, sw), pt(-sw, bh, sw), uv(uv_shaft_fb.u0, 0.20), uv(uv_shaft_fb.u1, 0.20), uv(uv_shaft_fb.u1, 0.27), uv(uv_shaft_fb.u0, 0.27))
+    mesh_add_quad(mut m, pt(cw, b_top, bw), pt(bw, b_top, bw), pt(sw, bh, sw), pt(cw, bh, sw), uv(uv_shaft_fb.u0, 0.20), uv(uv_shaft_fb.u1, 0.20), uv(uv_shaft_fb.u1, 0.27), uv(uv_shaft_fb.u0, 0.27))
+    mesh_add_quad(mut m, pt(bw, b_top, -bw), pt(-bw, b_top, -bw), pt(-sw, bh, -sw), pt(sw, bh, -sw), uv(uv_shaft_fb.u0, 0.20), uv(uv_shaft_fb.u1, 0.20), uv(uv_shaft_fb.u1, 0.27), uv(uv_shaft_fb.u0, 0.27))
+    mesh_add_quad(mut m, pt(bw, b_top, bw), pt(bw, b_top, -bw), pt(sw, bh, -sw), pt(sw, bh, sw), uv(uv_shaft_lr.u0, 0.20), uv(uv_shaft_lr.u1, 0.20), uv(uv_shaft_lr.u1, 0.27), uv(uv_shaft_lr.u0, 0.27))
+    mesh_add_quad(mut m, pt(-bw, b_top, -bw), pt(-bw, b_top, bw), pt(-sw, bh, sw), pt(-sw, bh, -sw), uv(uv_shaft_lr.u0, 0.20), uv(uv_shaft_lr.u1, 0.20), uv(uv_shaft_lr.u1, 0.27), uv(uv_shaft_lr.u0, 0.27))
+    mesh_add_quad(mut m, pt(-cw, b_top, bw), pt(-cw, b_top, cz_back), pt(-cw, bh, cz_back), pt(-cw, bh, sw), uv(uv_ch.u0, 0.10), uv(uv_ch.u1, 0.10), uv(uv_ch.u1, 0.20), uv(uv_ch.u0, 0.20))
+    mesh_add_quad(mut m, pt(cw, b_top, cz_back), pt(cw, b_top, bw), pt(cw, bh, sw), pt(cw, bh, cz_back), uv(uv_ch.u0, 0.10), uv(uv_ch.u1, 0.10), uv(uv_ch.u1, 0.20), uv(uv_ch.u0, 0.20))
+    mesh_add_quad(mut m, pt(-cw, b_top, cz_back), pt(cw, b_top, cz_back), pt(cw, bh, cz_back), pt(-cw, bh, cz_back), uv(uv_ch.u0, 0.10), uv(uv_ch.u1, 0.10), uv(uv_ch.u1, 0.20), uv(uv_ch.u0, 0.20))
+
+    mesh_add_box_faces(mut m, -sw, sw, bh, py0, -sw, cz_back, uv_shaft_lr, uv_shaft_lr, uv_ch, uv_shaft_fb, uv_shaft_lr, uv_shaft_lr)
+    mesh_add_box_faces(mut m, -sw, -cw, bh, py0, cz_back, sw, uv_shaft_lr, uv_shaft_lr, uv_shaft_fb, uv_ch, uv_ch, uv_shaft_lr)
+    mesh_add_box_faces(mut m, cw, sw, bh, py0, cz_back, sw, uv_shaft_lr, uv_shaft_lr, uv_shaft_fb, uv_ch, uv_shaft_lr, uv_ch)
+
+    mesh_add_box_faces(mut m, -sw, sw, py0, py1, -sw, sw, uv_shaft_lr, uv_ch, uv_num, uv_num, uv_shaft_lr, uv_shaft_lr)
+
+    mesh_add_box_faces(mut m, -sw, -cw, py1, th, -sw, sw, uv_shaft_lr, uv_shaft_lr, uv_shaft_fb, uv_shaft_fb, uv_ch, uv_shaft_lr)
+    mesh_add_box_faces(mut m, cw, sw, py1, th, -sw, sw, uv_shaft_lr, uv_shaft_lr, uv_shaft_fb, uv_shaft_fb, uv_shaft_lr, uv_ch)
+    let notch_floor = py1 + (th - py1) * 0.22
+    mesh_add_box_faces(mut m, -cw, cw, py1, notch_floor, -sw, cz_back, uv_ch, uv_ch, uv_ch, uv_shaft_fb, uv_ch, uv_ch)
+
+    let pipe_z = cz_back + cfg.pipe_r + 0.035
+    let pipe_y0 = 0.14f32
+    let pipe_y1 = py0 - 0.06
+    mesh_add_cylinder_y(mut m, 0.0, pipe_z, pipe_y0, pipe_y1, cfg.pipe_r, cfg.pipe_r, 14u32, uv_pipe, uv_pipe, true, true)
+    mesh_add_cylinder_y(mut m, 0.0, pipe_z, 0.0, pipe_y0 + 0.04, cfg.pipe_r * 1.48, cfg.pipe_r * 1.38, 12u32, uv_clamp, uv_clamp, true, true)
+    mesh_add_cylinder_y(mut m, 0.0, pipe_z, pipe_y1 - 0.08, py0, cfg.pipe_r * 1.45, cfg.pipe_r * 1.45, 12u32, uv_clamp, uv_clamp, true, true)
+
+    let cy = cfg.clamp_step
+    while cy < pipe_y1 - 0.45 {
+        mesh_add_cylinder_y(mut m, 0.0, pipe_z, cy - 0.06, cy + 0.06, cfg.pipe_r * 1.36, cfg.pipe_r * 1.36, 12u32, uv_clamp, uv_clamp, true, true)
+        mesh_add_box_faces(mut m, -cw + 0.01, cw - 0.01, cy - 0.045, cy + 0.045, cz_back, pipe_z, uv_clamp, uv_clamp, uv_clamp, uv_clamp, uv_clamp, uv_clamp)
+        cy = cy + cfg.clamp_step
+    }
+
+    let crown_pipe_top = th - 0.18
+    if crown_pipe_top > py1 + 0.25 {
+        mesh_add_cylinder_y(mut m, 0.0, pipe_z, py1, crown_pipe_top, cfg.pipe_r * 0.92, cfg.pipe_r * 0.92, 12u32, uv_pipe, uv_pipe, false, true)
+        mesh_add_cylinder_y(mut m, 0.0, pipe_z, crown_pipe_top - 0.05, crown_pipe_top + 0.04, cfg.pipe_r * 1.28, cfg.pipe_r * 1.15, 12u32, uv_clamp, uv_clamp, true, true)
+    }
+
+    let obj = mesh_build(s, cfg.name, m, 36.0)?
+
+    let alb = canvas_new(512u32, 512u32, col_midtone())
+    let rgh = canvas_new(512u32, 512u32, col_gray(212u8))
+    let hgt = canvas_new(512u32, 512u32, col_gray(140u8))
+    let emi = canvas_new(512u32, 512u32, col_black())
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.62, 0.74, 1.00, col_chalk(), 0.16, 9.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.28, 0.74, 0.62, col_chalk(), 0.20, 10.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.00, 0.45, 0.28, col_chalk(), 0.22, 12.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.45, 0.00, 0.74, 0.28, Rgba { r: 214u8, g: 211u8, b: 204u8, a: 255u8 }, 0.24, 12.0)
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.74, 0.00, 0.86, 0.62, col_ink(), 0.15, 14.0)
+    canvas_paint_rect(mut alb, mut rgh, 0.74, 0.62, 0.86, 0.85, col_tarmac(), 96u8)
+
+    let py_p: u32 = 0u32
+    while py_p < 512u32 {
+        let px_p: u32 = 440u32
+        while px_p < 512u32 {
+            let u = (px_p.to_f32() + 0.5) / 512.0
+            let local = clamp01((u - 0.87) / 0.11)
+            let edge = std.f32.abs(local - 0.5) * 2.0
+            let core = clamp01(1.0 - edge * 1.15)
+            let pipe_col = lerp_rgba(col_crimson_deep(), col_crimson_hot(), clamp01(core * 0.85 + 0.15))
+            let emit_col = lerp_rgba(col_crimson(), col_crimson_hot(), clamp01(core * 0.75))
+            canvas_set(mut alb, px_p, py_p, pipe_col)
+            canvas_set(mut rgh, px_p, py_p, col_gray(38u8))
+            canvas_set(mut hgt, px_p, py_p, col_gray(160u8))
+            canvas_set(mut emi, px_p, py_p, emit_col)
+            px_p = px_p + 1u32
+        }
+        py_p = py_p + 1u32
+    }
+
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.648, 0.02, 0.72, 0.004)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.972, 0.02, 0.72, 0.004)
+    canvas_draw_digits(mut alb, mut rgh, cfg.digits.view_of(), 0.06, 0.69, 0.68, 0.93, cfg.num_color, 110u8)
+
+    let chev_vc = 0.455f32
+    let chev_hh = 0.105f32
+    canvas_chevron_horiz(mut alb, mut rgh, 0.115, -1.0, chev_vc, chev_hh, 0.040, 0.52, col_tarmac(), 118u8)
+    canvas_chevron_horiz(mut alb, mut rgh, 0.205, -1.0, chev_vc, chev_hh, 0.040, 0.52, col_tarmac(), 118u8)
+    canvas_chevron_horiz(mut alb, mut rgh, 0.505, -1.0, chev_vc, chev_hh, 0.040, 0.52, col_tarmac(), 118u8)
+    canvas_chevron_horiz(mut alb, mut rgh, 0.595, -1.0, chev_vc, chev_hh, 0.042, 0.52, col_crimson(), 110u8)
+    canvas_paint_rect(mut alb, mut rgh, 0.02, 0.30, 0.72, 0.322, col_tarmac(), 125u8)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.605, 0.02, 0.72, 0.004)
+
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.09, 0.02, 0.72, 0.0014)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.16, 0.02, 0.72, 0.0014)
+    canvas_seam_h(mut alb, mut rgh, mut hgt, 0.23, 0.02, 0.72, 0.0014)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.59, 0.02, 0.27, 0.0018)
+    canvas_seam_v(mut alb, mut rgh, mut hgt, 0.23, 0.02, 0.27, 0.0018)
+
+    let spec = BakeSpec {
+        name: cfg.name.clone(),
+        metallic: 0.04,
+        ao_dist: 0.85,
+        ao_strength: 0.55,
+        noise_scale: 12.0,
+        noise_strength: 0.12,
+        bump_strength: 0.28,
+        bump_dist: 0.012,
+        has_emissive: true,
+        emit_strength: 2.6,
+    }
+    let _ = attach_cycles_shader(s, obj, spec, alb, rgh, hgt, emi)?
+    BuiltAsset { obj, spec }
+}
+
+pub fn build_pylon_256(s: baku.Scene) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    build_pylon(s, PylonConfig {
+        name: "velodrome-pylon-256",
+        base_hw: 1.10,
+        shaft_hw: 1.00,
+        total_h: 9.0,
+        base_h: 2.35,
+        chamfer_h: 0.35,
+        mark_y: 8.0,
+        plaque_hh: 0.58,
+        ch_w: 0.17,
+        ch_d: 0.22,
+        pipe_r: 0.082,
+        clamp_step: 1.85,
+        num_color: col_tarmac(),
+        digits: [2, 5, 6],
+    })?
+}
+
+pub fn build_pylon_512(s: baku.Scene) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    build_pylon(s, PylonConfig {
+        name: "velodrome-pylon-512",
+        base_hw: 1.20,
+        shaft_hw: 1.08,
+        total_h: 17.5,
+        base_h: 3.60,
+        chamfer_h: 0.50,
+        mark_y: 16.0,
+        plaque_hh: 0.72,
+        ch_w: 0.19,
+        ch_d: 0.25,
+        pipe_r: 0.095,
+        clamp_step: 2.40,
+        num_color: col_crimson(),
+        digits: [5, 1, 2],
+    })?
+}
+
+pub fn build_pylon_1024(s: baku.Scene) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    build_pylon(s, PylonConfig {
+        name: "velodrome-pylon-1024",
+        base_hw: 1.40,
+        shaft_hw: 1.24,
+        total_h: 26.0,
+        base_h: 5.60,
+        chamfer_h: 0.90,
+        mark_y: 23.4,
+        plaque_hh: 1.05,
+        ch_w: 0.22,
+        ch_d: 0.30,
+        pipe_r: 0.11,
+        clamp_step: 3.10,
+        num_color: col_crimson(),
+        digits: [1, 0, 2, 4],
+    })?
+}
+
+pub fn build_jumppad(s: baku.Scene) -> BuiltAsset needs { baku.Baku } fails { baku.BaError } {
+    let m = mesh_new()
+    let segs: u32 = 32u32
+    let r_max = 1.35f32
+    let uv_top = uvr(0.02, 0.28, 0.72, 0.98)
+    let uv_lug = uvr(0.75, 0.52, 0.98, 0.98)
+    let uv_rim = uvr(0.75, 0.28, 0.98, 0.49)
+    let uv_bot = uvr(0.02, 0.02, 0.24, 0.24)
+
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.192, 0.192, 0.001, 0.68, segs, r_max, uv_top, false)
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.192, 0.228, 0.68, 0.74, segs, r_max, uv_top, false)
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.228, 0.236, 0.74, 0.87, segs, r_max, uv_top, false)
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.236, 0.240, 0.87, 0.98, segs, r_max, uv_top, false)
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.240, 0.185, 0.98, 1.04, segs, r_max, uv_top, false)
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.185, 0.085, 1.04, 1.31, segs, r_max, uv_top, false)
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.085, 0.000, 1.31, 1.35, segs, r_max, uv_top, false)
+    mesh_add_annulus_y(mut m, 0.0, 0.0, 0.000, 0.000, 0.001, 1.35, segs, r_max, uv_bot, true)
+
+    let pi = 3.14159265f32
+    let lug_i: u32 = 0u32
+    while lug_i < 4u32 {
+        let ang = pi * 0.25 + lug_i.to_f32() * pi * 0.5
+        let half_span = 0.24f32
+        let a0 = ang - half_span
+        let a1 = ang + half_span
+        let ai0 = ang - half_span * 0.78
+        let ai1 = ang + half_span * 0.78
+
+        let r_in_b = 0.97f32
+        let r_out_b = 1.345f32
+        let r_out_t = 1.24f32
+        let y_base = 0.00f32
+        let y_mid = 0.15f32
+        let y_top = 0.236f32
+
+        let c_a0 = std.f32.cos(a0)
+        let s_a0 = std.f32.sin(a0)
+        let c_a1 = std.f32.cos(a1)
+        let s_a1 = std.f32.sin(a1)
+        let c_i0 = std.f32.cos(ai0)
+        let s_i0 = std.f32.sin(ai0)
+        let c_i1 = std.f32.cos(ai1)
+        let s_i1 = std.f32.sin(ai1)
+
+        let p_in0_b = pt(c_a0 * r_in_b, y_base, s_a0 * r_in_b)
+        let p_in1_b = pt(c_a1 * r_in_b, y_base, s_a1 * r_in_b)
+        let p_out0_b = pt(c_a0 * r_out_b, y_base, s_a0 * r_out_b)
+        let p_out1_b = pt(c_a1 * r_out_b, y_base, s_a1 * r_out_b)
+        let p_out0_m = pt(c_a0 * r_out_b, y_mid, s_a0 * r_out_b)
+        let p_out1_m = pt(c_a1 * r_out_b, y_mid, s_a1 * r_out_b)
+        let p_out0_t = pt(c_i0 * r_out_t, y_top, s_i0 * r_out_t)
+        let p_out1_t = pt(c_i1 * r_out_t, y_top, s_i1 * r_out_t)
+        let p_in0_t = pt(c_i0 * r_in_b, y_top, s_i0 * r_in_b)
+        let p_in1_t = pt(c_i1 * r_in_b, y_top, s_i1 * r_in_b)
+
+        mesh_add_quad(mut m, p_in0_t, p_in1_t, p_out1_t, p_out0_t, uv(uv_lug.u0, uv_lug.v0), uv(uv_lug.u1, uv_lug.v0), uv(uv_lug.u1, uv_lug.v1), uv(uv_lug.u0, uv_lug.v1))
+        mesh_add_quad(mut m, p_out0_t, p_out1_t, p_out1_m, p_out0_m, uv(uv_rim.u0, uv_rim.v0), uv(uv_rim.u1, uv_rim.v0), uv(uv_rim.u1, uv_rim.v1), uv(uv_rim.u0, uv_rim.v1))
+        mesh_add_quad(mut m, p_out0_m, p_out1_m, p_out1_b, p_out0_b, uv(uv_lug.u0, uv_lug.v0), uv(uv_lug.u1, uv_lug.v0), uv(uv_lug.u1, 0.72), uv(uv_lug.u0, 0.72))
+        mesh_add_quad(mut m, p_in0_b, p_in0_t, p_out0_t, p_out0_m, uv(uv_lug.u0, uv_lug.v0), uv(uv_lug.u1, uv_lug.v0), uv(uv_lug.u1, 0.72), uv(uv_lug.u0, 0.72))
+        mesh_add_tri(mut m, p_in0_b, p_out0_m, p_out0_b, uv(uv_lug.u0, uv_lug.v0), uv(uv_lug.u1, 0.72), uv(uv_lug.u1, uv_lug.v0))
+        mesh_add_quad(mut m, p_in1_b, p_out1_m, p_out1_t, p_in1_t, uv(uv_lug.u0, uv_lug.v0), uv(uv_lug.u1, 0.72), uv(uv_lug.u1, uv_lug.v1), uv(uv_lug.u0, uv_lug.v1))
+        mesh_add_tri(mut m, p_in1_b, p_out1_b, p_out1_m, uv(uv_lug.u0, uv_lug.v0), uv(uv_lug.u1, uv_lug.v0), uv(uv_lug.u1, 0.72))
+        lug_i = lug_i + 1u32
+    }
+
+    let obj = mesh_build(s, "velodrome-jumppad", m, 34.0)?
+
+    let alb = canvas_new(512u32, 512u32, col_midtone())
+    let rgh = canvas_new(512u32, 512u32, col_gray(180u8))
+    let hgt = canvas_new(512u32, 512u32, col_gray(140u8))
+    let emi = canvas_new(512u32, 512u32, col_black())
+
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.00, 0.26, 0.74, 1.00, col_chalk(), 0.20, 12.0)
+    canvas_concrete_rect(mut alb, mut rgh, mut hgt, 0.74, 0.50, 1.00, 1.00, col_ink(), 0.14, 16.0)
+    canvas_paint_rect(mut alb, mut rgh, 0.74, 0.26, 1.00, 0.50, col_tarmac(), 92u8)
+    canvas_fill_uv_rect(mut alb, 0.00, 0.00, 0.26, 0.26, col_tarmac())
+
+    canvas_chevron_up(mut alb, mut rgh, 0.865, 0.075, 0.44, 0.065, 1.15, col_crimson(), 96u8)
+    canvas_paint_rect(mut emi, mut rgh, 0.835, 0.35, 0.895, 0.41, col_crimson(), 96u8)
+
+    let uc = 0.37f32
+    let vc = 0.63f32
+    let rad_uv = 0.35f32
+    let py: u32 = 0u32
+    while py < 380u32 {
+        let v = 1.0 - (py.to_f32() + 0.5) / 512.0
+        let px: u32 = 0u32
+        while px < 380u32 {
+            let u = (px.to_f32() + 0.5) / 512.0
+            let dx = (u - uc) / rad_uv
+            let dy = (v - vc) / rad_uv
+            let rn = std.f32.sqrt(dx * dx + dy * dy)
+            let rm = rn * r_max
+
+            if rm < 0.68 {
+                let ring_edge = clamp01((rm - 0.52) / 0.16)
+                let core_col = lerp_rgba(Rgba { r: 88u8, g: 34u8, b: 38u8, a: 255u8 }, col_crimson(), ring_edge * 0.85)
+                canvas_set(mut alb, px, py, core_col)
+                canvas_set(mut rgh, px, py, col_gray(58u8))
+                let em = lerp_rgba(Rgba { r: 64u8, g: 8u8, b: 10u8, a: 255u8 }, col_crimson(), ring_edge * 0.92)
+                canvas_set(mut emi, px, py, em)
+                if std.f32.abs(rm - 0.44) < 0.015 || std.f32.abs(rm - 0.24) < 0.015 {
+                    canvas_set(mut alb, px, py, col_tarmac())
+                    canvas_set(mut hgt, px, py, col_gray(60u8))
+                    canvas_set(mut emi, px, py, col_black())
+                }
+            } else if rm < 0.89 {
+                let band = clamp01(1.0 - std.f32.abs(rm - 0.785) / 0.105)
+                let c_glow = lerp_rgba(col_crimson(), col_crimson_hot(), clamp01(band * 0.90))
+                canvas_set(mut alb, px, py, c_glow)
+                canvas_set(mut rgh, px, py, col_gray(32u8))
+                canvas_set(mut emi, px, py, c_glow)
+                canvas_set(mut hgt, px, py, col_gray(190u8))
+            } else if rm < 1.03 {
+                canvas_set(mut alb, px, py, col_tarmac())
+                canvas_set(mut rgh, px, py, col_gray(88u8))
+                canvas_set(mut hgt, px, py, col_gray(170u8))
+                canvas_set(mut emi, px, py, col_black())
+            } else if rm < 1.31 {
+                let adx = std.f32.abs(dx)
+                let ady = std.f32.abs(dy)
+                let on_cardinal = adx > ady * 1.45 || ady > adx * 1.45
+                if on_cardinal && rm > 1.08 && rm < 1.26 {
+                    let tang = if adx > ady { dy / rn } else { dx / rn }
+                    let rad_off = (rm - 1.17) / 0.09
+                    let pat = tang * 10.5 - std.f32.abs(rad_off) * 1.15
+                    let frac = pat - std.f32.floor(pat)
+                    if frac > 0.42 && frac < 0.88 {
+                        canvas_set(mut alb, px, py, col_crimson())
+                        canvas_set(mut rgh, px, py, col_gray(108u8))
+                    }
+                }
+                if std.f32.abs(rm - 1.045) < 0.012 || std.f32.abs(rm - 1.30) < 0.014 {
+                    canvas_set(mut alb, px, py, col_ink())
+                    canvas_set(mut hgt, px, py, col_gray(55u8))
+                }
+            } else if rm <= 1.37 {
+                canvas_set(mut alb, px, py, col_ink())
+                canvas_set(mut rgh, px, py, col_gray(115u8))
+            }
+            px = px + 1u32
+        }
+        py = py + 1u32
+    }
+
+    let spec = BakeSpec {
+        name: "velodrome-jumppad",
+        metallic: 0.12,
+        ao_dist: 0.35,
+        ao_strength: 0.52,
+        noise_scale: 18.0,
+        noise_strength: 0.14,
+        bump_strength: 0.26,
+        bump_dist: 0.010,
+        has_emissive: true,
+        emit_strength: 2.8,
+    }
+    let _ = attach_cycles_shader(s, obj, spec, alb, rgh, hgt, emi)?
+    BuiltAsset { obj, spec }
+}
