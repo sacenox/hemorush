@@ -392,6 +392,8 @@ priv fn emit_gib_chunks(
 
 priv fn emit_viewmodel(
     s: State,
+    world_cam: gota.camera.CameraOutput,
+    sun_dir: gota.math.Vec3,
     aspect: f32,
     mut w: gota.render.CmdWriter,
     mut cmd: [u32],
@@ -401,26 +403,10 @@ priv fn emit_viewmodel(
     let player = s.pilots[0]
     if !player.alive { return }
     w.emit_clear_depth(mut cmd)
-    let vm_lights = [gota.render.EMPTY_POINT_LIGHT; 1]
-    let vm_lc: u32 = 0
     let od = player.overdrive_timer > 0.0
-    if s.muzzle_flash_timer > 0.0 {
-        let k = gota.math.clampf(s.muzzle_flash_timer / 0.11, 0.0, 1.0)
-        vm_lights[0] = gota.render.PointLight {
-            pos: gota.math.vec3(0.24, -0.18, -1.05)
-            radius: 2.2
-            r: if od { 0.22 } else { 1.0 }
-            g: if od { 0.88 } else { 0.34 }
-            b: if od { 1.0 } else { 0.16 }
-            intensity: 4.5 * k
-        }
-        vm_lc = 1
-    }
-    w.emit_point_lights(mut cmd, mut data, vm_lights, vm_lc)
 
-    let vm_cam = gota.camera.make_viewmodel_camera(1.04, aspect, 0.04, 8.0)
-    let sun_dir = gota.math.vec3(-0.48, 0.78, 0.36).normalize()
-    w.emit_camera(mut cmd, mut data, vm_cam.view_proj, vm_cam.position, s.elapsed, sun_dir, 0.30, 0.0, 1.0)
+    let vm_cam = gota.camera.make_viewmodel_camera_world(world_cam, 1.04, aspect, 0.04, 8.0)
+    w.emit_camera(mut cmd, mut data, vm_cam.view_proj, vm_cam.position, s.elapsed, sun_dir, 0.28, 0.0, 1.0)
 
     let (_, right, _) = s.fps_cam.basis()
     let side_v = player.body.vel.dot(right)
@@ -439,21 +425,22 @@ priv fn emit_viewmodel(
         ),
     )
     let vm_scale = gota.math.mat4_scale(0.92, 0.92, 0.92)
-    let vm_model = gota.math.mat4_mul(
+    let vm_local = gota.math.mat4_mul(
         gota.math.mat4_translation(vm_pos.x, vm_pos.y, vm_pos.z),
         gota.math.mat4_mul(vm_rot, vm_scale),
     )
+    let vm_world = gota.camera.viewmodel_local_to_world(world_cam, vm_local)
 
     let od_flag: f32 = if od { 1.0 } else { 0.0 }
     w.emit_draw_asset(
-        mut cmd, mut data, ASSET_LAUNCHER_VM, 0xFFFF_FFFFu32, 0, vm_model,
+        mut cmd, mut data, ASSET_LAUNCHER_VM, 0xFFFF_FFFFu32, 0, vm_world,
         1.0, 1.0, 1.0, 1.0, 0.0, 0.0, od_flag, SHADING_ACTOR,
     )
 
     if s.muzzle_flash_timer > 0.0 {
         let t = gota.math.clampf(s.muzzle_flash_timer / 0.11, 0.0, 1.0)
         let muz_local = gota.math.vec3(0.0, 0.075, -0.82)
-        let muz_pos = gota.math.mat4_transform_point(vm_model, muz_local)
+        let muz_pos = gota.math.mat4_transform_point(vm_local, muz_local)
         let sz = 0.12 + t * 0.13
         let ca = gota.math.cosf(s.muzzle_angle)
         let sa = gota.math.sinf(s.muzzle_angle)
@@ -479,8 +466,9 @@ priv fn emit_viewmodel(
             mb.finish_uv(mut w, mut cmd, MESH_MUZZLE)
             w.emit_world_bind_tex(mut cmd, TEX_VFX)
             let mflags = gota.render.FLAG_ALPHA_BLEND | gota.render.FLAG_DOUBLE_SIDED | gota.render.FLAG_VERTEX_ALPHA | gota.render.FLAG_NO_DEPTH_WRITE
+            let cam_to_world = gota.camera.viewmodel_local_to_world(world_cam, gota.math.IDENTITY_MAT4)
             w.emit_draw_mesh(
-                mut cmd, mut data, MESH_MUZZLE, mflags, gota.math.IDENTITY_MAT4,
+                mut cmd, mut data, MESH_MUZZLE, mflags, cam_to_world,
                 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, gota.render.SHADING_UNLIT,
             )
         }
@@ -683,7 +671,7 @@ pub fn emit_world_scene(
     let _ = s.particles.emit_mesh(mut w, mut cmd, mut data, mut idx, cam_pose.position, MESH_PARTICLES)
 
     if s.mode == MODE_PLAYING || s.mode == MODE_PAUSED {
-        emit_viewmodel(s, aspect, mut w, mut cmd, mut data, mut idx)
+        emit_viewmodel(s, cam_pose, sun_dir, aspect, mut w, mut cmd, mut data, mut idx)
     }
     w.emit_outline_config(mut cmd, mut data, 0.72, 0.18, 0.071, 0.078, 0.090)
     w.emit_post_process(mut cmd, mut data, 1.10, 0.22, 0.06, 1.02)

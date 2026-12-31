@@ -1385,6 +1385,7 @@ pub fn State.step_frame(
     s.sync_music_loop()
 
     let w = gota.render.CmdWriter.new()
+    w.emit_audio_mute(mut cmd, s.sfx.muted)
     emit_world_scene(s, s.width, s.height, mut w, mut cmd, mut data, mut idx)
     emit_hud(s, s.width, s.height, mut w, mut cmd, mut data)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut s.sfx)

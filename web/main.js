@@ -79,7 +79,7 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   vec3 bakedEmit = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor;
   float odFlag = clamp(vEmissive.b, 0.0, 1.0);
 
-  if (shadingId == 17 && uMatPbr.z > 0.5) {
+  if (shadingId == 17 && (uMatPbr.z > 0.001 || alpha < 0.99)) {
     vec3 H = normalize(keyDir + V);
     float specSharp = pow(max(dot(N, H), 0.0), 160.0);
     float specBroad = pow(max(dot(N, H), 0.0), 24.0) * 0.24;
@@ -286,8 +286,6 @@ function parseQueryParams() {
   return { shotId, arenaId, gameMode };
 }
 
-let lastMuted = false;
-
 bootGame({
   wasmUrl: './hemorush.wasm',
   ffiPrefix: 'hemorush',
@@ -309,15 +307,6 @@ bootGame({
     }
     if (shotId > 0 && typeof blood.hemorush_set_shot === 'function') {
       blood.hemorush_set_shot(statePtr, shotId >>> 0);
-    }
-  },
-  onFrame({ blood, statePtr, audio }) {
-    if (typeof blood.hemorush_is_muted === 'function') {
-      const muted = blood.hemorush_is_muted(statePtr) !== 0;
-      if (muted !== lastMuted) {
-        lastMuted = muted;
-        audio.setMuted(muted);
-      }
     }
   },
   debugHooks({ blood, statePtr }) {

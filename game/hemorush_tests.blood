@@ -840,3 +840,59 @@ test "menu settings and telemetry layouts preserve strict rails symmetry and hit
     input_pointer(mut s, 2, tl.rail_r - tl.btn_w * 0.5, tl.btn_y + tl.btn_h * 0.5, 0, 0.0)
     assert(s.mode == MODE_MENU)
 }
+
+test "v0.7.0 world lit viewmodel preserves world point lights and emits audio mute cmd" {
+    let s = make_test_state()
+    s.start_match()
+    s.pilots[0].body.pos = gota.math.vec3(6.0, 3.0, -8.0)
+    s.fps_cam.eye_pos = s.pilots[0].eye()
+    s.muzzle_flash_timer = 0.08
+    s.flashes[0] = ExplosionFlash {
+        active: true
+        pos: gota.math.vec3(7.0, 3.5, -10.0)
+        age: 0.0
+        duration: 0.35
+        overdrive: false
+        is_gib: false
+    }
+
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+
+    let written = s.step_frame(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    let saw_mute_zero = false
+    let pt_light_cmds: u32 = 0
+    let last_pt_count: u32 = 0
+    let vm_draw_x: f32 = 0.0
+    let saw_vm = false
+
+    let i: u64 = 0
+    while i + 2 <= written.to_u64() {
+        let op = cmd[i]
+        let argc = cmd[i + 1].to_u64()
+        let args = i + 2
+        if args + argc > written.to_u64() { break }
+        if op == gota.render.CMD_AUDIO_MUTE && argc >= 1 && cmd[args] == 0 {
+            saw_mute_zero = true
+        } else if op == gota.render.CMD_POINT_LIGHTS && argc >= 2 {
+            pt_light_cmds += 1
+            last_pt_count = cmd[args]
+        } else if op == gota.render.CMD_DRAW_ASSET && argc >= 4 && cmd[args] == ASSET_LAUNCHER_VM {
+            let off = cmd[args + 3].to_u64()
+            vm_draw_x = data[off + 12]
+            saw_vm = true
+        }
+        i = args + argc
+    }
+    assert(saw_mute_zero)
+    assert(pt_light_cmds == 1)
+    assert(last_pt_count >= 2)
+    assert(saw_vm)
+    assert(gota.math.absf(vm_draw_x - 6.0) < 1.5)
+
+    input_scancode(mut s, gota.input.KEY_M, 1)
+    let written2 = s.step_frame(1.0 / 60.0, 1280, 720, mut cmd, mut data, mut idx)
+    assert(written2 > 20)
+    assert(cmd[0] == gota.render.CMD_AUDIO_MUTE && cmd[2] == 1)
+}
