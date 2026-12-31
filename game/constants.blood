@@ -34,9 +34,11 @@ pub const AUTO_RESPAWN_SEC: f32 = 2.0
 pub const JUMPPAD_RADIUS_M: f32 = 1.55
 pub const JUMPPAD_LAUNCH_VY: f32 = 18.8
 pub const SPIRE_JUMPPAD_LAUNCH_VY: f32 = 22.5
+pub const ABYSS_Y_LIMIT: f32 = -4.0
 
 pub const MAX_PILOTS: u64 = 4
 pub const MAX_ROCKETS: u64 = 24
+pub const MAX_TRAILS: u64 = 16
 pub const MAX_VIALS: u64 = 16
 pub const MAX_FLASHES: u64 = 12
 pub const MAX_GIBS: u64 = 32
@@ -76,6 +78,7 @@ pub const MESH_DECALS: u32 = 1
 pub const MESH_PARTICLES: u32 = 2
 pub const MESH_MUZZLE: u32 = 3
 pub const MESH_GIBS: u32 = 4
+pub const MESH_TRAILS: u32 = 5
 
 pub const SFX_ROCKET_FIRE: u32 = 1
 pub const SFX_ROCKET_OVERDRIVE: u32 = 2
@@ -99,6 +102,7 @@ pub const SHADING_ACTOR: f32 = gota.render.SHADING_CUSTOM_1
 pub const MODE_MENU: u32 = 0
 pub const MODE_PLAYING: u32 = 1
 pub const MODE_POSTMATCH: u32 = 2
+pub const MODE_PAUSED: u32 = 3
 
 pub const SKILL_ROOKIE: u32 = 0
 pub const SKILL_PRO: u32 = 1

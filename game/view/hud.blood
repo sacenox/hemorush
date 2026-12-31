@@ -26,7 +26,7 @@ pub fn TextBuf.push_str(mut b: TextBuf, s: str) {
 }
 
 pub fn TextBuf.push_i32(mut b: TextBuf, v: i32) {
-    let n = v
+    let n: i64 = v.to_i64()
     if n < 0 {
         b.push_byte(45u8)
         n = -n
@@ -35,9 +35,9 @@ pub fn TextBuf.push_i32(mut b: TextBuf, v: i32) {
         b.push_byte(48u8)
         return
     }
-    let tmp = [0u8; 16]
+    let tmp = [0u8; 20]
     let cnt: u64 = 0
-    while n > 0 && cnt < 16 {
+    while n > 0 && cnt < 20 {
         tmp[cnt] = (48 + (n % 10)).to_u8()
         n = n / 10
         cnt += 1
@@ -46,6 +46,67 @@ pub fn TextBuf.push_i32(mut b: TextBuf, v: i32) {
     while k > 0 {
         k -= 1
         b.push_byte(tmp[k])
+    }
+}
+
+pub fn hud_scale(wf: f32, hf: f32) -> f32 {
+    gota.math.clampf(gota.math.minf(wf / 1280.0, hf / 720.0), 0.72, 2.5)
+}
+
+@repr(C)
+@derive(Copy)
+pub struct MenuLayout {
+    pub sc: f32
+    pub x0: f32
+    pub y0: f32
+    pub cw: f32
+    pub card_gap: f32
+    pub card_w: f32
+    pub card_y: f32
+    pub card_h: f32
+    pub bar_y: f32
+    pub bar_h: f32
+    pub p1_x: f32
+    pub p1_w: f32
+    pub p2_x: f32
+    pub p2_w: f32
+    pub p3_x: f32
+    pub p3_w: f32
+    pub cta_x: f32
+    pub cta_y: f32
+    pub cta_w: f32
+    pub cta_h: f32
+}
+
+pub fn compute_menu_layout(wf: f32, hf: f32) -> MenuLayout {
+    let sc = hud_scale(wf, hf)
+    let m = 42.0 * sc
+    let cw = gota.math.minf(wf - m * 2.0, 1196.0 * sc)
+    let x0 = (wf - cw) * 0.5
+    let total_h = 636.0 * sc
+    let y0 = gota.math.maxf(24.0 * sc, (hf - total_h) * 0.5)
+    let card_gap = 24.0 * sc
+    let card_w = (cw - card_gap * 2.0) / 3.0
+    let card_y = y0 + 120.0 * sc
+    let card_h = 330.0 * sc
+    let bar_y = card_y + card_h + 28.0 * sc
+    let bar_h = 54.0 * sc
+    let bgap = 16.0 * sc
+    let avail = cw - bgap * 2.0
+    let p1_w = avail * 0.25
+    let p2_w = avail * 0.36
+    let p3_w = avail - p1_w - p2_w
+    let p1_x = x0
+    let p2_x = p1_x + p1_w + bgap
+    let p3_x = p2_x + p2_w + bgap
+    let cta_w = 380.0 * sc
+    let cta_h = 56.0 * sc
+    let cta_x = wf * 0.5 - cta_w * 0.5
+    let cta_y = bar_y + bar_h + 24.0 * sc
+    MenuLayout {
+        sc, x0, y0, cw, card_gap, card_w, card_y, card_h,
+        bar_y, bar_h, p1_x, p1_w, p2_x, p2_w, p3_x, p3_w,
+        cta_x, cta_y, cta_w, cta_h,
     }
 }
 
@@ -140,6 +201,28 @@ priv fn format_killfeed_line(kf: KillFeedEntry) -> TextBuf {
     tb
 }
 
+priv fn emit_mute_badge(
+    wf: f32,
+    sc: f32,
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+) {
+    let bw = 114.0 * sc
+    let bh = 24.0 * sc
+    let bx = wf * 0.5 - bw * 0.5
+    let by = 22.0 * sc
+    let off = w.data_len.to_u32()
+    let q = push_bordered_box(mut w, mut data, bx, by, bw, bh, 2.0 * sc, 0.863, 0.110, 0.102, 0.07, 0.08, 0.09, 0.94)
+    w.emit_ui_quads(mut cmd, TEX_FONT, q, off)
+    emit_text_centered(
+        mut w, mut cmd, mut data,
+        "[M] MUTED",
+        bx + bw * 0.5, by + 5.0 * sc,
+        gota.font.TextStyle.plain(13.0 * sc, 0.94, 0.93, 0.90, 1.0),
+    )
+}
+
 priv fn emit_gameplay_hud(
     s: State,
     wf: f32,
@@ -148,7 +231,7 @@ priv fn emit_gameplay_hud(
     mut cmd: [u32],
     mut data: [f32],
 ) {
-    let sc = gota.math.clampf(hf / 720.0, 0.72, 1.55)
+    let sc = hud_scale(wf, hf)
     let pad = 22.0 * sc
     let player = s.pilots[0]
 
@@ -193,6 +276,22 @@ priv fn emit_gameplay_hud(
     let pill_y = dial_y - pill_h - 6.0 * sc
     bq += w.push_solid_quad(mut data, pill_x + 2.0 * sc, pill_y + 2.0 * sc, pill_w, pill_h, 0.07, 0.08, 0.09, 0.40)
     bq += push_bordered_box(mut w, mut data, pill_x, pill_y, pill_w, pill_h, 2.0 * sc, 0.07, 0.08, 0.09, 0.945, 0.933, 0.905, 0.96)
+
+    let vx0 = dial_x + dial_w + 18.0 * sc
+    let vw = 25.0 * sc
+    let od_on = player.overdrive_timer > 0.0
+    let od_box_x = vx0 + 5.0 * (vw + 3.0 * sc) + 2.0 * sc
+    let od_box_y = hf - pad - 66.0 * sc
+    let od_box_w = if od_on { 126.0 * sc } else { 104.0 * sc }
+    let od_box_h = 52.0 * sc
+    bq += w.push_solid_quad(mut data, od_box_x + 2.0 * sc, od_box_y + 2.0 * sc, od_box_w, od_box_h, 0.07, 0.08, 0.09, 0.42)
+    bq += push_bordered_box(
+        mut w, mut data, od_box_x, od_box_y, od_box_w, od_box_h, 2.0 * sc,
+        if od_on { 0.22 } else { 0.07 },
+        if od_on { 0.85 } else { 0.08 },
+        if od_on { 1.0 } else { 0.09 },
+        0.07, 0.08, 0.09, 0.92,
+    )
 
     let kf_y = sb_y + sb_h + 10.0 * sc
     let kf_h = 24.0 * sc
@@ -304,11 +403,8 @@ priv fn emit_gameplay_hud(
         1.0, 1.0, 1.0, 1.0,
     ) { sp_cnt += 1 }
 
-    let vx0 = dial_x + dial_w + 18.0 * sc
     let vy0 = hf - pad - 42.0 * sc
-    let vw = 25.0 * sc
     let vh = 60.0 * sc
-    let od_on = player.overdrive_timer > 0.0
     for i in 0u32..5u32 {
         let uv = if od_on {
             UV_VIAL_OVERDRIVE
@@ -336,23 +432,25 @@ priv fn emit_gameplay_hud(
         gota.font.TextStyle.plain(14.0 * sc, 0.07, 0.08, 0.09, 1.0),
     )
 
-    let od_x = vx0 + 5.0 * (vw + 3.0 * sc) + 6.0 * sc
-    let od_y = hf - pad - 60.0 * sc
     let ov_tb = TextBuf.new()
     if od_on {
         ov_tb.push_i32(gota.math.floorf(player.overdrive_timer + 0.99).to_i32())
         ov_tb.push_str("S")
-        emit_buf_left(mut w, mut cmd, mut data, ov_tb, od_x, od_y, gota.font.TextStyle.with_shadow(24.0 * sc, 0.22, 0.85, 1.0, 1.0))
+        emit_buf_left(mut w, mut cmd, mut data, ov_tb, od_box_x + 10.0 * sc, od_box_y + 6.0 * sc, gota.font.TextStyle.plain(22.0 * sc, 0.22, 0.88, 1.0, 1.0))
         let sub = TextBuf.new()
         sub.push_str("OVERDRIVE 2X")
-        emit_buf_left(mut w, mut cmd, mut data, sub, od_x, od_y + 24.0 * sc, gota.font.TextStyle.with_shadow(13.0 * sc, 0.22, 0.85, 1.0, 1.0))
+        emit_buf_left(mut w, mut cmd, mut data, sub, od_box_x + 10.0 * sc, od_box_y + 30.0 * sc, gota.font.TextStyle.plain(12.5 * sc, 0.22, 0.88, 1.0, 1.0))
     } else {
         ov_tb.push_i32(player.vials.to_i32())
         ov_tb.push_str("/5")
-        emit_buf_left(mut w, mut cmd, mut data, ov_tb, od_x, od_y, gota.font.TextStyle.with_shadow(24.0 * sc, 0.07, 0.08, 0.09, 1.0))
+        emit_buf_left(mut w, mut cmd, mut data, ov_tb, od_box_x + 10.0 * sc, od_box_y + 6.0 * sc, gota.font.TextStyle.plain(22.0 * sc, 0.95, 0.94, 0.91, 1.0))
         let sub = TextBuf.new()
         sub.push_str("OVERDRIVE")
-        emit_buf_left(mut w, mut cmd, mut data, sub, od_x, od_y + 24.0 * sc, gota.font.TextStyle.with_shadow(13.0 * sc, 0.07, 0.08, 0.09, 1.0))
+        emit_buf_left(mut w, mut cmd, mut data, sub, od_box_x + 10.0 * sc, od_box_y + 30.0 * sc, gota.font.TextStyle.plain(12.5 * sc, 0.82, 0.80, 0.77, 1.0))
+    }
+
+    if s.sfx.muted {
+        emit_mute_badge(wf, sc, mut w, mut cmd, mut data)
     }
 
     if s.banner.kind != BANNER_NONE && s.banner.timer > 0.0 {
@@ -433,7 +531,27 @@ priv fn emit_gameplay_hud(
         w.emit_ui_sprites(mut cmd, TEX_FONT, gota.render.UI_FLAG_NONE, tq, t_off)
     }
 
-    if !player.alive {
+    if s.mode == MODE_PAUSED {
+        let pw = 460.0 * sc
+        let ph = 240.0 * sc
+        let px = wf * 0.5 - pw * 0.5
+        let py = hf * 0.5 - ph * 0.5
+        let po = w.data_len.to_u32()
+        let pq: u32 = 0
+        pq += w.push_solid_quad(mut data, 0.0, 0.0, wf, hf, 0.07, 0.08, 0.09, 0.48)
+        pq += w.push_solid_quad(mut data, px + 8.0 * sc, py + 8.0 * sc, pw, ph, 0.07, 0.08, 0.09, 0.55)
+        pq += push_bordered_box(mut w, mut data, px, py, pw, ph, 4.0 * sc, 0.07, 0.08, 0.09, 0.945, 0.933, 0.905, 1.0)
+        pq += w.push_solid_quad(mut data, px + 4.0 * sc, py + 4.0 * sc, pw - 8.0 * sc, 10.0 * sc, 0.863, 0.110, 0.102, 1.0)
+        pq += push_bordered_box(mut w, mut data, px + 36.0 * sc, py + 104.0 * sc, pw - 72.0 * sc, 44.0 * sc, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
+        pq += push_bordered_box(mut w, mut data, px + 36.0 * sc, py + 164.0 * sc, (pw - 86.0 * sc) * 0.5, 42.0 * sc, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+        pq += push_bordered_box(mut w, mut data, px + 50.0 * sc + (pw - 86.0 * sc) * 0.5, py + 164.0 * sc, (pw - 86.0 * sc) * 0.5, 42.0 * sc, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+        w.emit_ui_quads(mut cmd, TEX_FONT, pq, po)
+        emit_text_centered(mut w, mut cmd, mut data, "MATCH PAUSED", wf * 0.5, py + 38.0 * sc, gota.font.TextStyle.plain(34.0 * sc, 0.07, 0.08, 0.09, 1.0))
+        emit_text_centered(mut w, mut cmd, mut data, "[CLICK / ENTER]  RESUME", wf * 0.5, py + 116.0 * sc, gota.font.TextStyle.plain(19.0 * sc, 0.97, 0.96, 0.94, 1.0))
+        let bw2 = (pw - 86.0 * sc) * 0.5
+        emit_text_centered(mut w, mut cmd, mut data, "[R] RESTART", px + 36.0 * sc + bw2 * 0.5, py + 175.0 * sc, gota.font.TextStyle.plain(16.0 * sc, 0.07, 0.08, 0.09, 1.0))
+        emit_text_centered(mut w, mut cmd, mut data, "[ESC] ARENAS", px + 50.0 * sc + bw2 * 1.5, py + 175.0 * sc, gota.font.TextStyle.plain(16.0 * sc, 0.07, 0.08, 0.09, 1.0))
+    } else if !player.alive {
         let po = w.data_len.to_u32()
         let pq = push_bordered_box(
             mut w, mut data,
@@ -451,15 +569,15 @@ priv fn emit_gameplay_hud(
         let ho = w.data_len.to_u32()
         let hq = push_bordered_box(
             mut w, mut data,
-            wf * 0.5 - 165.0 * sc, hf - pad - 36.0 * sc, 330.0 * sc, 32.0 * sc, 2.0 * sc,
+            wf * 0.5 - 175.0 * sc, hf - pad - 36.0 * sc, 350.0 * sc, 32.0 * sc, 2.0 * sc,
             0.07, 0.08, 0.09, 0.925, 0.910, 0.875, 0.92,
         )
         w.emit_ui_quads(mut cmd, TEX_FONT, hq, ho)
         emit_text_centered(
             mut w, mut cmd, mut data,
-            "CLICK TO AIM  |  ESC MENU",
+            "CLICK TO AIM  |  R RESTART  |  ESC PAUSE",
             wf * 0.5, hf - pad - 28.0 * sc,
-            gota.font.TextStyle.plain(15.0 * sc, 0.07, 0.08, 0.09, 1.0),
+            gota.font.TextStyle.plain(13.5 * sc, 0.07, 0.08, 0.09, 1.0),
         )
     }
 }
@@ -472,53 +590,33 @@ priv fn emit_arena_select(
     mut cmd: [u32],
     mut data: [f32],
 ) {
-    let sc = gota.math.clampf(hf / 720.0, 0.72, 1.55)
-    let m = 42.0 * sc
+    let ml = compute_menu_layout(wf, hf)
+    let sc = ml.sc
 
     let bg_off = w.data_len.to_u32()
     let q: u32 = 0
     q += w.push_solid_quad(mut data, 0.0, 0.0, wf, hf, 0.925, 0.910, 0.875, 1.0)
+    q += w.push_solid_quad(mut data, ml.x0, ml.y0 + 52.0 * sc, ml.cw, 3.0 * sc, 0.07, 0.08, 0.09, 1.0)
+    q += w.push_solid_quad(mut data, ml.x0, ml.y0 + 57.0 * sc, 240.0 * sc, 5.0 * sc, 0.863, 0.110, 0.102, 1.0)
 
-    q += w.push_solid_quad(mut data, m, m + 52.0 * sc, wf - m * 2.0, 3.0 * sc, 0.07, 0.08, 0.09, 1.0)
-    q += w.push_solid_quad(mut data, m, m + 57.0 * sc, 240.0 * sc, 5.0 * sc, 0.863, 0.110, 0.102, 1.0)
-
-    let chev_x = wf - m - 110.0 * sc
-    for i in 0u32..4u32 {
-        let cx = chev_x + i.to_f32() * 24.0 * sc
-        let is_red = i >= 2
-        q += w.push_solid_quad(
-            mut data, cx, m + 14.0 * sc, 14.0 * sc, 26.0 * sc,
-            if is_red { 0.863 } else { 0.07 },
-            if is_red { 0.110 } else { 0.08 },
-            if is_red { 0.102 } else { 0.09 },
-            1.0,
-        )
-    }
-
-    let badge_y = m + 76.0 * sc
-    q += w.push_solid_quad(mut data, m, badge_y, 290.0 * sc, 30.0 * sc, 0.07, 0.08, 0.09, 1.0)
-
-    let card_gap = 24.0 * sc
-    let cards_w = wf - m * 2.0
-    let card_w = (cards_w - card_gap * 2.0) / 3.0
-    let card_y = badge_y + 44.0 * sc
-    let card_h = 330.0 * sc
+    let badge_y = ml.y0 + 76.0 * sc
+    q += w.push_solid_quad(mut data, ml.x0, badge_y, 290.0 * sc, 30.0 * sc, 0.07, 0.08, 0.09, 1.0)
 
     for i in 0u32..3u32 {
-        let cx = m + i.to_f32() * (card_w + card_gap)
+        let cx = ml.x0 + i.to_f32() * (ml.card_w + ml.card_gap)
         let active = i == s.selected_arena
-        q += w.push_solid_quad(mut data, cx + 6.0 * sc, card_y + 6.0 * sc, card_w, card_h, 0.07, 0.08, 0.09, if active { 0.30 } else { 0.16 })
+        q += w.push_solid_quad(mut data, cx + 6.0 * sc, ml.card_y + 6.0 * sc, ml.card_w, ml.card_h, 0.07, 0.08, 0.09, if active { 0.30 } else { 0.16 })
         q += push_bordered_box(
-            mut w, mut data, cx, card_y, card_w, card_h,
+            mut w, mut data, cx, ml.card_y, ml.card_w, ml.card_h,
             if active { 4.0 * sc } else { 2.5 * sc },
             if active { 0.863 } else { 0.07 },
             if active { 0.110 } else { 0.08 },
             if active { 0.102 } else { 0.09 },
             0.965, 0.955, 0.935, 1.0,
         )
-        q += w.push_solid_quad(mut data, cx + 4.0 * sc, card_y + 52.0 * sc, card_w - 8.0 * sc, 2.0 * sc, 0.07, 0.08, 0.09, 0.25)
+        q += w.push_solid_quad(mut data, cx + 4.0 * sc, ml.card_y + 52.0 * sc, ml.card_w - 8.0 * sc, 2.0 * sc, 0.07, 0.08, 0.09, 0.25)
         q += w.push_solid_quad(
-            mut data, cx + card_w - 98.0 * sc, card_y + 14.0 * sc, 84.0 * sc, 24.0 * sc,
+            mut data, cx + ml.card_w - 98.0 * sc, ml.card_y + 14.0 * sc, 84.0 * sc, 24.0 * sc,
             if active { 0.863 } else { 0.07 },
             if active { 0.110 } else { 0.08 },
             if active { 0.102 } else { 0.09 },
@@ -526,56 +624,59 @@ priv fn emit_arena_select(
         )
     }
 
-    let bar_y = card_y + card_h + 28.0 * sc
-    let bar_h = 54.0 * sc
-    let p1_w = 240.0 * sc
-    let p2_w = 340.0 * sc
-    let p3_w = 370.0 * sc
-    let p1_x = m
-    let p2_x = p1_x + p1_w + 18.0 * sc
-    let p3_x = p2_x + p2_w + 18.0 * sc
+    q += push_bordered_box(mut w, mut data, ml.p1_x, ml.bar_y, ml.p1_w, ml.bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+    let m_half = (ml.p1_w - 16.0 * sc) * 0.5
+    let m_hl_x = if s.game_mode == GAME_FFA { ml.p1_x + 8.0 * sc + m_half } else { ml.p1_x + 8.0 * sc }
+    q += w.push_solid_quad(mut data, m_hl_x, ml.bar_y + 9.0 * sc, m_half, ml.bar_h - 18.0 * sc, 0.863, 0.110, 0.102, 1.0)
 
-    q += push_bordered_box(mut w, mut data, p1_x, bar_y, p1_w, bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
-    let m_hl_x = if s.game_mode == GAME_FFA { p1_x + 124.0 * sc } else { p1_x + 8.0 * sc }
-    q += w.push_solid_quad(mut data, m_hl_x, bar_y + 9.0 * sc, 108.0 * sc, bar_h - 18.0 * sc, 0.863, 0.110, 0.102, 1.0)
-
-    q += push_bordered_box(mut w, mut data, p2_x, bar_y, p2_w, bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
-    let sk_x0 = p2_x + 76.0 * sc
-    let sk_w = 82.0 * sc
+    q += push_bordered_box(mut w, mut data, ml.p2_x, ml.bar_y, ml.p2_w, ml.bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+    let sk_x0 = ml.p2_x + 70.0 * sc
+    let sk_w = (ml.p2_w - 82.0 * sc) / 3.0
     q += w.push_solid_quad(
-        mut data, sk_x0 + s.bot_skill.to_f32() * (sk_w + 4.0 * sc), bar_y + 9.0 * sc, sk_w, bar_h - 18.0 * sc,
+        mut data, sk_x0 + s.bot_skill.to_f32() * sk_w, ml.bar_y + 9.0 * sc, sk_w - 4.0 * sc, ml.bar_h - 18.0 * sc,
         0.863, 0.110, 0.102, 1.0,
     )
 
-    q += push_bordered_box(mut w, mut data, p3_x, bar_y, p3_w, bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
-    let mh_x0 = p3_x + 112.0 * sc
-    let mh_w = 80.0 * sc
+    q += push_bordered_box(mut w, mut data, ml.p3_x, ml.bar_y, ml.p3_w, ml.bar_h, 2.5 * sc, 0.07, 0.08, 0.09, 0.96, 0.95, 0.93, 1.0)
+    let mh_x0 = ml.p3_x + 96.0 * sc
+    let mh_w = (ml.p3_w - 108.0 * sc) / 3.0
     q += w.push_solid_quad(
-        mut data, mh_x0 + s.min_height_idx.to_f32() * (mh_w + 4.0 * sc), bar_y + 9.0 * sc, mh_w, bar_h - 18.0 * sc,
+        mut data, mh_x0 + s.min_height_idx.to_f32() * mh_w, ml.bar_y + 9.0 * sc, mh_w - 4.0 * sc, ml.bar_h - 18.0 * sc,
         0.863, 0.110, 0.102, 1.0,
     )
 
-    let cta_w = 380.0 * sc
-    let cta_h = 56.0 * sc
-    let cta_x = wf * 0.5 - cta_w * 0.5
-    let cta_y = bar_y + bar_h + 24.0 * sc
-    q += w.push_solid_quad(mut data, cta_x + 5.0 * sc, cta_y + 5.0 * sc, cta_w, cta_h, 0.07, 0.08, 0.09, 0.45)
-    q += push_bordered_box(mut w, mut data, cta_x, cta_y, cta_w, cta_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
+    q += w.push_solid_quad(mut data, ml.cta_x + 5.0 * sc, ml.cta_y + 5.0 * sc, ml.cta_w, ml.cta_h, 0.07, 0.08, 0.09, 0.45)
+    q += push_bordered_box(mut w, mut data, ml.cta_x, ml.cta_y, ml.cta_w, ml.cta_h, 3.0 * sc, 0.07, 0.08, 0.09, 0.863, 0.110, 0.102, 1.0)
 
     w.emit_ui_quads(mut cmd, TEX_FONT, q, bg_off)
+
+    let ch_off = w.data_len.to_u32()
+    let ch_q: u32 = 0
+    let chev_x = ml.x0 + ml.cw - 108.0 * sc
+    let chev_cy = ml.y0 + 26.0 * sc
+    for i in 0u32..4u32 {
+        let cx = chev_x + i.to_f32() * 24.0 * sc
+        let is_red = i >= 2
+        let cr: f32 = if is_red { 0.863 } else { 0.07 }
+        let cg: f32 = if is_red { 0.110 } else { 0.08 }
+        let cb: f32 = if is_red { 0.102 } else { 0.09 }
+        if w.push_ui_quad_rot(mut data, cx, chev_cy - 5.5 * sc, 16.0 * sc, 6.0 * sc, 0.68, cr, cg, cb, 1.0) { ch_q += 1 }
+        if w.push_ui_quad_rot(mut data, cx, chev_cy + 5.5 * sc, 16.0 * sc, 6.0 * sc, -0.68, cr, cg, cb, 1.0) { ch_q += 1 }
+    }
+    w.emit_ui_sprites(mut cmd, TEX_FONT, gota.render.UI_FLAG_NONE, ch_q, ch_off)
 
     let art_off = w.data_len.to_u32()
     let art_cnt: u32 = 0
     let uvs = [UV_ARENA_VELODROME, UV_ARENA_SPIRE_PIT, UV_ARENA_AMPHI_RING]
     for i in 0u64..3u64 {
-        let cx = m + i.to_f32() * (card_w + card_gap)
-        let img_w = card_w - 28.0 * sc
-        let img_h = card_h - 86.0 * sc
+        let cx = ml.x0 + i.to_f32() * (ml.card_w + ml.card_gap)
+        let img_w = ml.card_w - 28.0 * sc
+        let img_h = ml.card_h - 86.0 * sc
         let uv = uvs[i]
         let tint: f32 = if i.to_u32() == s.selected_arena { 1.0 } else { 0.94 }
         if w.push_ui_sprite(
             mut data,
-            cx + 14.0 * sc, card_y + 64.0 * sc, img_w, img_h,
+            cx + 14.0 * sc, ml.card_y + 64.0 * sc, img_w, img_h,
             uv.u0, uv.v0, uv.u1, uv.v1,
             tint, tint, tint, 1.0,
         ) { art_cnt += 1 }
@@ -584,11 +685,15 @@ priv fn emit_arena_select(
 
     let h_tb = TextBuf.new()
     h_tb.push_str("HEMORUSH  //  BLOOD VELODROME")
-    emit_buf_left(mut w, mut cmd, mut data, h_tb, m, m + 12.0 * sc, gota.font.TextStyle.plain(32.0 * sc, 0.863, 0.110, 0.102, 1.0))
+    emit_buf_left(mut w, mut cmd, mut data, h_tb, ml.x0, ml.y0 + 12.0 * sc, gota.font.TextStyle.plain(32.0 * sc, 0.863, 0.110, 0.102, 1.0))
 
     let sub_tb = TextBuf.new()
     sub_tb.push_str("01 // ARENA & MODE SELECT")
-    emit_buf_left(mut w, mut cmd, mut data, sub_tb, m + 12.0 * sc, badge_y + 6.0 * sc, gota.font.TextStyle.plain(17.0 * sc, 0.94, 0.93, 0.90, 1.0))
+    emit_buf_left(mut w, mut cmd, mut data, sub_tb, ml.x0 + 12.0 * sc, badge_y + 6.0 * sc, gota.font.TextStyle.plain(17.0 * sc, 0.94, 0.93, 0.90, 1.0))
+
+    if s.sfx.muted {
+        emit_mute_badge(wf, sc, mut w, mut cmd, mut data)
+    }
 
     if s.records.best_score > 0 || s.records.matches_won > 0 {
         let rec = TextBuf.new()
@@ -599,52 +704,54 @@ priv fn emit_arena_select(
         rec.push_str("u  /  ")
         rec.push_i32(s.records.matches_won.to_i32())
         rec.push_str(" WINS")
-        emit_buf_right(mut w, mut cmd, mut data, rec, wf - m, badge_y + 6.0 * sc, gota.font.TextStyle.plain(15.0 * sc, 0.20, 0.22, 0.24, 1.0))
+        emit_buf_right(mut w, mut cmd, mut data, rec, ml.x0 + ml.cw, badge_y + 6.0 * sc, gota.font.TextStyle.plain(15.0 * sc, 0.20, 0.22, 0.24, 1.0))
     }
 
     let nums = ["01", "02", "03"]
     let names = ["VELODROME BOWL", "SPIRE PIT", "AMPHI RING"]
     for i in 0u64..3u64 {
-        let cx = m + i.to_f32() * (card_w + card_gap)
+        let cx = ml.x0 + i.to_f32() * (ml.card_w + ml.card_gap)
+        let active = i.to_u32() == s.selected_arena
         let num_tb = TextBuf.new()
         num_tb.push_str(nums[i])
-        emit_buf_left(mut w, mut cmd, mut data, num_tb, cx + 16.0 * sc, card_y + 12.0 * sc, gota.font.TextStyle.plain(28.0 * sc, 0.863, 0.110, 0.102, 1.0))
+        emit_buf_left(mut w, mut cmd, mut data, num_tb, cx + 16.0 * sc, ml.card_y + 12.0 * sc, gota.font.TextStyle.plain(28.0 * sc, 0.863, 0.110, 0.102, 1.0))
         let nm_tb = TextBuf.new()
         nm_tb.push_str(names[i])
-        emit_buf_left(mut w, mut cmd, mut data, nm_tb, cx + 62.0 * sc, card_y + 17.0 * sc, gota.font.TextStyle.plain(19.0 * sc, 0.07, 0.08, 0.09, 1.0))
-        emit_text_centered(mut w, mut cmd, mut data, "READY", cx + card_w - 56.0 * sc, card_y + 19.0 * sc, gota.font.TextStyle.plain(13.0 * sc, 0.96, 0.95, 0.93, 1.0))
+        emit_buf_left(mut w, mut cmd, mut data, nm_tb, cx + 62.0 * sc, ml.card_y + 17.0 * sc, gota.font.TextStyle.plain(18.5 * sc, 0.07, 0.08, 0.09, 1.0))
+        let badge_txt = if active { "LAUNCH" } else { "READY" }
+        emit_text_centered(mut w, mut cmd, mut data, badge_txt, cx + ml.card_w - 56.0 * sc, ml.card_y + 19.0 * sc, gota.font.TextStyle.plain(13.0 * sc, 0.96, 0.95, 0.93, 1.0))
     }
 
     let duel_st = if s.game_mode == GAME_DUEL {
-        gota.font.TextStyle.plain(17.0 * sc, 0.96, 0.95, 0.93, 1.0)
+        gota.font.TextStyle.plain(16.0 * sc, 0.96, 0.95, 0.93, 1.0)
     } else {
-        gota.font.TextStyle.plain(17.0 * sc, 0.16, 0.18, 0.20, 1.0)
+        gota.font.TextStyle.plain(16.0 * sc, 0.16, 0.18, 0.20, 1.0)
     }
     let ffa_st = if s.game_mode == GAME_FFA {
-        gota.font.TextStyle.plain(17.0 * sc, 0.96, 0.95, 0.93, 1.0)
+        gota.font.TextStyle.plain(16.0 * sc, 0.96, 0.95, 0.93, 1.0)
     } else {
-        gota.font.TextStyle.plain(17.0 * sc, 0.16, 0.18, 0.20, 1.0)
+        gota.font.TextStyle.plain(16.0 * sc, 0.16, 0.18, 0.20, 1.0)
     }
-    emit_text_centered(mut w, mut cmd, mut data, "DUEL 1v1", p1_x + 62.0 * sc, bar_y + 18.0 * sc, duel_st)
-    emit_text_centered(mut w, mut cmd, mut data, "FFA 4P", p1_x + 178.0 * sc, bar_y + 18.0 * sc, ffa_st)
+    emit_text_centered(mut w, mut cmd, mut data, "DUEL 1v1", ml.p1_x + 8.0 * sc + m_half * 0.5, ml.bar_y + 18.0 * sc, duel_st)
+    emit_text_centered(mut w, mut cmd, mut data, "FFA 4P", ml.p1_x + 8.0 * sc + m_half * 1.5, ml.bar_y + 18.0 * sc, ffa_st)
 
     let b_lbl = TextBuf.new()
     b_lbl.push_str("BOT:")
-    emit_buf_left(mut w, mut cmd, mut data, b_lbl, p2_x + 14.0 * sc, bar_y + 18.0 * sc, gota.font.TextStyle.plain(16.0 * sc, 0.07, 0.08, 0.09, 1.0))
+    emit_buf_left(mut w, mut cmd, mut data, b_lbl, ml.p2_x + 14.0 * sc, ml.bar_y + 18.0 * sc, gota.font.TextStyle.plain(15.5 * sc, 0.07, 0.08, 0.09, 1.0))
     let sk_names = ["ROOKIE", "PRO", "ACE"]
     for i in 0u64..3u64 {
         let sel = i.to_u32() == s.bot_skill
         let st = if sel {
-            gota.font.TextStyle.plain(16.0 * sc, 0.96, 0.95, 0.93, 1.0)
+            gota.font.TextStyle.plain(15.5 * sc, 0.96, 0.95, 0.93, 1.0)
         } else {
-            gota.font.TextStyle.plain(16.0 * sc, 0.16, 0.18, 0.20, 1.0)
+            gota.font.TextStyle.plain(15.5 * sc, 0.16, 0.18, 0.20, 1.0)
         }
-        emit_text_centered(mut w, mut cmd, mut data, sk_names[i], sk_x0 + i.to_f32() * (sk_w + 4.0 * sc) + sk_w * 0.5, bar_y + 18.0 * sc, st)
+        emit_text_centered(mut w, mut cmd, mut data, sk_names[i], sk_x0 + i.to_f32() * sk_w + (sk_w - 4.0 * sc) * 0.5, ml.bar_y + 18.0 * sc, st)
     }
 
     let m_lbl = TextBuf.new()
     m_lbl.push_str("MIN H:")
-    emit_buf_left(mut w, mut cmd, mut data, m_lbl, p3_x + 14.0 * sc, bar_y + 18.0 * sc, gota.font.TextStyle.plain(16.0 * sc, 0.07, 0.08, 0.09, 1.0))
+    emit_buf_left(mut w, mut cmd, mut data, m_lbl, ml.p3_x + 14.0 * sc, ml.bar_y + 18.0 * sc, gota.font.TextStyle.plain(15.5 * sc, 0.07, 0.08, 0.09, 1.0))
     let mh_names = ["BRONZE", "SILVER", "GOLD"]
     for i in 0u64..3u64 {
         let sel = i.to_u32() == s.min_height_idx
@@ -653,11 +760,11 @@ priv fn emit_arena_select(
         } else {
             gota.font.TextStyle.plain(15.0 * sc, 0.16, 0.18, 0.20, 1.0)
         }
-        emit_text_centered(mut w, mut cmd, mut data, mh_names[i], mh_x0 + i.to_f32() * (mh_w + 4.0 * sc) + mh_w * 0.5, bar_y + 19.0 * sc, st)
+        emit_text_centered(mut w, mut cmd, mut data, mh_names[i], mh_x0 + i.to_f32() * mh_w + (mh_w - 4.0 * sc) * 0.5, ml.bar_y + 19.0 * sc, st)
     }
 
     let cta_lbl = if s.game_mode == GAME_FFA { "[ENTER]  LAUNCH FFA 4P" } else { "[ENTER]  LAUNCH DUEL" }
-    emit_text_centered(mut w, mut cmd, mut data, cta_lbl, wf * 0.5, cta_y + 16.0 * sc, gota.font.TextStyle.plain(23.0 * sc, 0.97, 0.96, 0.94, 1.0))
+    emit_text_centered(mut w, mut cmd, mut data, cta_lbl, wf * 0.5, ml.cta_y + 16.0 * sc, gota.font.TextStyle.plain(23.0 * sc, 0.97, 0.96, 0.94, 1.0))
 }
 
 priv fn emit_telemetry_slip(
@@ -668,7 +775,7 @@ priv fn emit_telemetry_slip(
     mut cmd: [u32],
     mut data: [f32],
 ) {
-    let sc = gota.math.clampf(hf / 720.0, 0.72, 1.55)
+    let sc = hud_scale(wf, hf)
     let is_ffa = s.game_mode == GAME_FFA
     let card_w = 590.0 * sc
     let card_h = 620.0 * sc

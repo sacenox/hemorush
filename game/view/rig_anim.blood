@@ -36,19 +36,19 @@ pub fn eval_sprinter_bones(p: Pilot, time_sec: f32) -> [gota.math.Mat4; 16] {
     let breath = gota.math.sinf(time_sec * 3.1)
     let sr = gota.math.sinf(p.run_phase)
     let cr = gota.math.cosf(p.run_phase)
-    let air_sway = gota.math.sinf(time_sec * 5.2)
+    let air_sway = gota.math.sinf(time_sec * 4.8)
 
     let pelvis_bob = idle_w * breath * 0.018
         + run_w * (gota.math.absf(sr) * 0.055 - 0.02)
-        + air_w * 0.06
+        + air_w * 0.08
     poses[1].ty = pelvis_bob
-    poses[1].rx = run_w * -0.14 + air_w * gota.math.clampf(-p.body.vel.y * 0.018, -0.25, 0.30)
+    poses[1].rx = run_w * -0.14 + air_w * gota.math.clampf(-p.body.vel.y * 0.015, -0.22, 0.24)
 
-    poses[2].rx = idle_w * (0.03 * breath) + run_w * -0.12 + air_w * -0.10 + p.pitch * 0.35
-    poses[2].ry = run_w * (-0.16 * sr) + idle_w * 0.04
+    poses[2].rx = idle_w * (0.03 * breath) + run_w * -0.12 + air_w * -0.12 + p.pitch * 0.35
+    poses[2].ry = run_w * (-0.12 * sr) + idle_w * 0.03
 
     poses[3].rx = p.pitch * 0.45 + idle_w * (-0.04 * breath)
-    poses[3].ry = run_w * (0.10 * sr)
+    poses[3].ry = run_w * (0.08 * sr)
 
     let kick = if p.shoot_anim_timer > 0.0 {
         let t = gota.math.clampf(p.shoot_anim_timer / 0.36, 0.0, 1.0)
@@ -57,20 +57,21 @@ pub fn eval_sprinter_bones(p: Pilot, time_sec: f32) -> [gota.math.Mat4; 16] {
         0.0
     }
 
-    poses[4].rx = 0.28 + p.pitch * 0.50 + run_w * (0.14 * sr) + air_w * 0.16 + kick * 0.25
-    poses[4].ry = 0.24
-    poses[5].rx = 0.34 + kick * 0.18
+    let aim_arm = 0.24 + p.pitch * 0.55 + kick * 0.30
+    poses[4].rx = aim_arm + 0.04
+    poses[4].ry = 0.26
+    poses[5].rx = 0.30 + kick * 0.16
 
-    poses[6].rx = 0.22 + p.pitch * 0.55 + run_w * (-0.10 * sr) + air_w * 0.12 + kick * 0.38
-    poses[6].ry = -0.10
-    poses[7].rx = 0.26 + kick * 0.28
-    poses[12].tz = kick * 0.14
-    poses[12].rx = kick * 0.24
+    poses[6].rx = aim_arm
+    poses[6].ry = -0.08
+    poses[7].rx = 0.24 + kick * 0.24
+    poses[12].tz = kick * 0.12
+    poses[12].rx = kick * 0.20
 
-    let l_thigh = run_w * (0.85 * sr) + air_w * (0.68 + 0.12 * air_sway) + idle_w * 0.05
-    let r_thigh = run_w * (-0.85 * sr) + air_w * (-0.42 - 0.10 * air_sway) - idle_w * 0.05
-    let l_blade = run_w * (-0.45 - 0.55 * gota.math.maxf(0.0, -cr)) + air_w * -0.82
-    let r_blade = run_w * (-0.45 - 0.55 * gota.math.maxf(0.0, cr)) + air_w * -0.32
+    let l_thigh = run_w * (0.85 * sr) + air_w * (0.76 + 0.08 * air_sway) + idle_w * 0.05
+    let r_thigh = run_w * (-0.85 * sr) + air_w * (0.34 - 0.08 * air_sway) - idle_w * 0.05
+    let l_blade = run_w * (-0.45 - 0.55 * gota.math.maxf(0.0, -cr)) + air_w * -0.88
+    let r_blade = run_w * (-0.45 - 0.55 * gota.math.maxf(0.0, cr)) + air_w * -0.52
 
     poses[8].rx = l_thigh
     poses[9].rx = l_blade

@@ -2,6 +2,12 @@ import { bootGame } from './shell.js';
 
 const STORAGE_KEY = 'hemorush_records_v1';
 
+window.addEventListener('unhandledrejection', e => {
+  if (e && e.reason && e.reason.name === 'SecurityError') {
+    e.preventDefault();
+  }
+});
+
 const AUDIO_CUES = [
   null,
   './audio/rocket_fire.wav',
@@ -28,6 +34,38 @@ const TEXTURES = {
 };
 
 const GLB_CUSTOM_FS = `
+vec3 evalVelodromeLights(vec3 worldPos, vec3 normal, vec3 viewDir, vec3 albedo, float roughness, float metallic) {
+  if (uDynLightCount <= 0) return vec3(0.0);
+  float r = clamp(roughness, 0.12, 1.0);
+  float a = r * r;
+  float a2 = a * a;
+  float r1 = r + 1.0;
+  float k = r1 * r1 * 0.125;
+  float ndv = max(dot(normal, viewDir), 0.0);
+  float gvDenom = ndv * (1.0 - k) + k;
+  float m = clamp(metallic, 0.0, 1.0);
+  vec3 f0 = mix(vec3(0.04), albedo, m);
+  vec3 diffBase = (1.0 - m) * albedo * INV_PI;
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 16; i++) {
+    if (i >= uDynLightCount) break;
+    vec4 posRad = uDynLightPosRad[i];
+    vec4 colInt = uDynLightColInt[i];
+    float rad = max(posRad.w, 0.001);
+    vec3 toL = posRad.xyz - worldPos;
+    float dist2 = dot(toL, toL);
+    if (dist2 < rad * rad) {
+      float dist = sqrt(dist2);
+      vec3 L = toL / max(dist, 0.0001);
+      float ratio = dist / rad;
+      float window = max(1.0 - ratio * ratio, 0.0);
+      float atten = (window * window) / (1.0 + 0.08 * dist2);
+      acc += shadeGgx(L, colInt.rgb * (colInt.w * atten * 2.10), normal, viewDir, diffBase, f0, a2, k, gvDenom);
+    }
+  }
+  return acc;
+}
+
 bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, float isSkinned, out vec4 result) {
   vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
     ? normalize(uKeyDirAmbient.xyz)
@@ -35,29 +73,33 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   float ndl = dot(N, keyDir);
   float ndv = max(dot(N, V), 0.0);
   float shadow = sampleShadowPcf(vShadowPos, N, keyDir);
-  vec3 dyn = evalDynamicLights(worldPos, N, V, albedo, roughness, metallic);
+  vec3 dyn = evalVelodromeLights(worldPos, N, V, albedo, roughness, metallic);
+  vec3 bakedEmit = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor;
+  float odFlag = clamp(vEmissive.b, 0.0, 1.0);
 
   if (shadingId == 17 && uMatPbr.z > 0.5) {
     vec3 H = normalize(keyDir + V);
-    float specSharp = pow(max(dot(N, H), 0.0), 140.0);
-    float specBroad = pow(max(dot(N, H), 0.0), 28.0) * 0.20;
-    float fres = pow(1.0 - ndv, 3.0);
-    float inkRim = smoothstep(0.76, 0.94, 1.0 - ndv);
-    vec3 glassTint = vec3(0.55, 0.14, 0.14);
-    vec3 glassCol = mix(glassTint * (0.25 + 0.45 * fres), vec3(0.05, 0.06, 0.08), inkRim * 0.65)
-      + vec3(1.55, 1.52, 1.50) * (specSharp * 2.4 + specBroad)
-      + dyn * 0.9
-      + emissive;
-    float glassAlpha = clamp(0.06 + fres * 0.36 + specSharp * 0.78 + inkRim * 0.34, 0.0, 0.84);
+    float specSharp = pow(max(dot(N, H), 0.0), 160.0);
+    float specBroad = pow(max(dot(N, H), 0.0), 24.0) * 0.24;
+    float fres = pow(1.0 - ndv, 2.8);
+    float inkRim = smoothstep(0.74, 0.93, 1.0 - ndv);
+    vec3 baseGlass = mix(vec3(0.56, 0.12, 0.12), vec3(0.16, 0.72, 0.95), odFlag);
+    vec3 odRim = vec3(0.22, 0.85, 1.0) * (fres * 1.15 * odFlag);
+    vec3 glassCol = mix(baseGlass * (0.28 + 0.52 * fres), vec3(0.04, 0.05, 0.07), inkRim * 0.72)
+      + vec3(1.65, 1.62, 1.60) * (specSharp * 2.8 + specBroad)
+      + dyn * 0.95
+      + bakedEmit * 1.4
+      + odRim;
+    float glassAlpha = clamp(0.10 + fres * 0.42 + specSharp * 0.82 + inkRim * 0.36, 0.0, 0.88);
     result = vec4(max(glassCol, vec3(0.0)), glassAlpha);
     return true;
   }
 
   if (shadingId == 16) {
-    float litRaw = max(ndl, 0.0) * mix(0.32, 1.0, shadow);
-    float bandHi = smoothstep(0.30, 0.38, litRaw);
-    float bandMid = smoothstep(0.04, 0.13, litRaw);
-    vec3 inkShadow = vec3(0.27, 0.29, 0.33);
+    float litRaw = max(ndl, 0.0) * shadow;
+    float bandHi = smoothstep(0.28, 0.37, litRaw);
+    float bandMid = smoothstep(0.07, 0.16, litRaw);
+    vec3 inkShadow = vec3(0.23, 0.26, 0.31);
     vec3 coolMid = vec3(0.76, 0.76, 0.77);
     vec3 warmSun = vec3(1.14, 1.12, 1.08);
     vec3 celLight = mix(inkShadow, coolMid, bandMid);
@@ -66,32 +108,61 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
     float aoStep = mix(0.62, 1.0, smoothstep(0.22, 0.74, ao));
     vec3 H = normalize(keyDir + V);
     float spec = pow(max(dot(N, H), 0.0), mix(18.0, 64.0, 1.0 - roughness)) * (1.0 - roughness) * 0.20 * bandHi;
-    vec3 lit = albedo * celLight * skyFill * aoStep + vec3(spec) + dyn * 1.75 + emissive * 1.55;
+    vec3 lit = albedo * celLight * skyFill * aoStep + vec3(spec) + dyn * 1.85 + bakedEmit * 1.55;
     result = vec4(max(lit, vec3(0.0)), alpha);
     return true;
   }
 
   if (shadingId == 17) {
-    float litRaw = max(ndl, 0.0) * mix(0.60, 1.0, shadow);
+    float litRaw = max(ndl, 0.0) * mix(0.45, 1.0, shadow);
     float bandHi = smoothstep(0.22, 0.32, litRaw);
     float bandMid = smoothstep(-0.10, 0.05, ndl);
-    vec3 inkShadow = vec3(0.26, 0.28, 0.32);
+    vec3 inkShadow = vec3(0.25, 0.27, 0.32);
     vec3 midTone = vec3(0.78, 0.79, 0.81);
     vec3 keyTone = vec3(1.16, 1.14, 1.10);
     vec3 cel = mix(inkShadow, midTone, bandMid);
     cel = mix(cel, keyTone, bandHi);
     vec3 H = normalize(keyDir + V);
     float specPow = mix(16.0, 72.0, clamp(1.0 - roughness + metallic * 0.4, 0.0, 1.0));
-    float spec = smoothstep(0.35, 0.60, pow(max(dot(N, H), 0.0), specPow)) * (0.18 + metallic * 0.52) * bandHi;
+    float spec = smoothstep(0.35, 0.60, pow(max(dot(N, H), 0.0), specPow)) * (0.20 + metallic * 0.54) * bandHi;
     float aoStep = mix(0.68, 1.0, smoothstep(0.18, 0.70, ao));
-    float rimInk = smoothstep(0.78, 0.94, 1.0 - ndv);
+    float rimInk = isSkinned > 0.5
+      ? smoothstep(0.64, 0.86, 1.0 - ndv)
+      : smoothstep(0.78, 0.94, 1.0 - ndv);
+    float rimStrength = isSkinned > 0.5 ? 0.76 : 0.48;
     vec3 baseLit = albedo * cel * aoStep + mix(vec3(0.95), albedo, metallic) * spec + dyn * 1.95;
-    baseLit = mix(baseLit, vec3(0.04, 0.05, 0.06), rimInk * 0.46);
-    vec3 lit = baseLit + emissive * 1.65;
+    baseLit = mix(baseLit, vec3(0.03, 0.04, 0.05), rimInk * rimStrength);
+    float emitLum = max(bakedEmit.r, max(bakedEmit.g, bakedEmit.b));
+    vec3 odFres = vec3(0.22, 0.85, 1.0) * (pow(1.0 - ndv, 4.0) * 0.95 * odFlag);
+    vec3 finalEmit = mix(bakedEmit * 1.65, vec3(0.22, 0.85, 1.0) * (emitLum * 2.20), odFlag) + odFres;
+    vec3 lit = baseLit + finalEmit;
     result = vec4(max(lit, vec3(0.0)), alpha);
     return true;
   }
 
+  result = vec4(0.0);
+  return false;
+}
+`;
+
+const WORLD_CUSTOM_FS = `
+bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec4 color, vec3 emissive, float time, out vec4 result) {
+  if (shadingId == 17) {
+    vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
+      ? normalize(uKeyDirAmbient.xyz)
+      : normalize(vec3(-0.46, 0.80, -0.38));
+    float ndl = dot(N, keyDir);
+    float ndv = max(dot(N, V), 0.0);
+    float bandHi = smoothstep(0.18, 0.30, max(ndl, 0.0));
+    float bandMid = smoothstep(-0.12, 0.05, ndl);
+    vec3 cel = mix(vec3(0.25, 0.27, 0.32), vec3(0.80, 0.80, 0.82), bandMid);
+    cel = mix(cel, vec3(1.15, 1.13, 1.10), bandHi);
+    vec3 albedo = pow(max(color.rgb, vec3(0.0)), vec3(2.2));
+    float rimInk = smoothstep(0.68, 0.88, 1.0 - ndv);
+    vec3 lit = mix(albedo * cel + evalDynamicLights(worldPos, N, V, albedo, 0.35, 0.15) * 1.5, vec3(0.03, 0.04, 0.05), rimInk * 0.65) + emissive;
+    result = vec4(max(lit, vec3(0.0)), color.a);
+    return true;
+  }
   result = vec4(0.0);
   return false;
 }
@@ -108,10 +179,9 @@ const SHOT_IDS = {
 };
 
 function sanitizeInt(val, maxVal) {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
-  const n = Math.trunc(val);
-  if (n < 0 || n > maxVal) return 0;
-  return n;
+  if (typeof val !== 'number' || !Number.isInteger(val)) return 0;
+  if (val < 0 || val > maxVal) return 0;
+  return val;
 }
 
 const persistence = {
@@ -171,6 +241,8 @@ function parseQueryParams() {
   return { shotId, arenaId, gameMode };
 }
 
+let lastMuted = false;
+
 bootGame({
   wasmUrl: './hemorush.wasm',
   ffiPrefix: 'hemorush',
@@ -178,8 +250,8 @@ bootGame({
   fontUrl: './textures/font-sdf.png',
   textures: TEXTURES,
   audioCues: AUDIO_CUES,
-  audioOptions: { masterGain: 0.72, debounceMs: 18 },
-  shaders: { glbCustomFs: GLB_CUSTOM_FS },
+  audioOptions: { masterGain: 0.72, debounceMs: 6 },
+  shaders: { glbCustomFs: GLB_CUSTOM_FS, worldCustomFs: WORLD_CUSTOM_FS },
   pointerLock: true,
   persistence,
   onInit({ blood, statePtr }) {
@@ -192,6 +264,15 @@ bootGame({
     }
     if (shotId > 0 && typeof blood.hemorush_set_shot === 'function') {
       blood.hemorush_set_shot(statePtr, shotId >>> 0);
+    }
+  },
+  onFrame({ blood, statePtr, audio }) {
+    if (typeof blood.hemorush_is_muted === 'function') {
+      const muted = blood.hemorush_is_muted(statePtr) !== 0;
+      if (muted !== lastMuted) {
+        lastMuted = muted;
+        audio.setMuted(muted);
+      }
     }
   },
   debugHooks({ blood, statePtr }) {
@@ -222,6 +303,7 @@ bootGame({
           botScore: blood.hemorush_get_bot_score ? blood.hemorush_get_bot_score(statePtr) : 0,
           vials: blood.hemorush_get_vials ? blood.hemorush_get_vials(statePtr) : 0,
           wantsLock: blood.hemorush_wants_pointer_lock ? blood.hemorush_wants_pointer_lock(statePtr) : 0,
+          isMuted: blood.hemorush_is_muted ? blood.hemorush_is_muted(statePtr) : 0,
           bestScore: blood.hemorush_get_best_score ? blood.hemorush_get_best_score(statePtr) : 0,
         };
       },

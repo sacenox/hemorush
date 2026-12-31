@@ -12,6 +12,8 @@ pub struct Pilot {
     pub vials: u32
     pub overdrive_timer: f32
     pub score: i32
+    pub midairs_count: u32
+    pub stomps_count: u32
     pub jumppad_cd: f32
     pub shoot_anim_timer: f32
     pub run_phase: f32
@@ -29,6 +31,8 @@ pub const EMPTY_PILOT: Pilot = Pilot {
     vials: 0
     overdrive_timer: 0.0
     score: 0
+    midairs_count: 0
+    stomps_count: 0
     jumppad_cd: 0.0
     shoot_anim_timer: 0.0
     run_phase: 0.0
@@ -42,22 +46,36 @@ pub struct Rocket {
     pub active: bool
     pub owner: u32
     pub overdrive: bool
+    pub trail_idx: i32
     pub pos: gota.math.Vec3
     pub vel: gota.math.Vec3
     pub fire_y: f32
     pub age: f32
-    pub trail_acc: f32
 }
 
 pub const DEAD_ROCKET: Rocket = Rocket {
     active: false
     owner: 0
     overdrive: false
+    trail_idx: -1
     pos: gota.math.ZERO
     vel: gota.math.ZERO
     fire_y: 0.0
     age: 0.0
-    trail_acc: 0.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct RocketTrail {
+    pub trail: gota.vfx.RibbonTrail
+    pub overdrive: bool
+    pub active: bool
+}
+
+pub const EMPTY_ROCKET_TRAIL: RocketTrail = RocketTrail {
+    trail: gota.vfx.EMPTY_RIBBON_TRAIL
+    overdrive: false
+    active: false
 }
 
 @repr(C)
@@ -110,7 +128,7 @@ pub struct GibChunk {
     pub scale: f32
     pub age: f32
     pub lifetime: f32
-    pub is_crimson: bool
+    pub kind: u32
 }
 
 pub const DEAD_GIB: GibChunk = GibChunk {
@@ -120,10 +138,10 @@ pub const DEAD_GIB: GibChunk = GibChunk {
     yaw: 0.0
     pitch: 0.0
     spin: 0.0
-    scale: 0.14
+    scale: 0.09
     age: 0.0
     lifetime: 0.0
-    is_crimson: false
+    kind: 0
 }
 
 @repr(C)
@@ -277,23 +295,34 @@ pub fn pick_far_spawn_multi(
     pilots: [Pilot; 4],
     pilot_count: u32,
     exclude_id: u32,
-) -> (gota.math.Vec3, f32) {
-    let best_idx = exclude_id % 4
-    let best_min_d2: f32 = -1.0
+    last_spawn_idx: u32,
+) -> (gota.math.Vec3, f32, u32) {
+    let pc = if pilot_count > 4 { 4u32 } else { pilot_count }
+    let best_idx = (exclude_id + 1) % 4
+    let best_score: f32 = -1.0e9
     for i in 0u32..4u32 {
         let (sp, _) = arena_spawn_point(arena, i)
         let min_d2: f32 = 1.0e9
-        for j in 0u32..pilot_count {
+        for j in 0u32..pc {
             if j == exclude_id || !pilots[j.to_u64()].alive { continue }
             let d2 = sp.dist_sq(pilots[j.to_u64()].body.pos)
             if d2 < min_d2 { min_d2 = d2 }
         }
-        if min_d2 > best_min_d2 {
-            best_min_d2 = min_d2
+        let repeat_pen: f32 = if i == last_spawn_idx { -18.0 } else { 0.0 }
+        let score = min_d2 + repeat_pen
+        if score > best_score {
+            best_score = score
             best_idx = i
         }
     }
-    arena_spawn_point(arena, best_idx)
+    let (pos, yaw) = arena_spawn_point(arena, best_idx)
+    (pos, yaw, best_idx)
+}
+
+priv fn pilot_ranks_ahead(a: Pilot, b: Pilot) -> bool {
+    if a.score != b.score { return a.score > b.score }
+    if a.midairs_count != b.midairs_count { return a.midairs_count > b.midairs_count }
+    a.stomps_count > b.stomps_count
 }
 
 pub fn sorted_standings(pilots: [Pilot; 4], pilot_count: u32) -> [u32; 4] {
@@ -303,7 +332,7 @@ pub fn sorted_standings(pilots: [Pilot; 4], pilot_count: u32) -> [u32; 4] {
         for j in (i + 1)..n {
             let a = order[i]
             let b = order[j]
-            if pilots[b.to_u64()].score > pilots[a.to_u64()].score {
+            if pilot_ranks_ahead(pilots[b.to_u64()], pilots[a.to_u64()]) {
                 order[i] = b
                 order[j] = a
             }
@@ -319,6 +348,25 @@ pub fn player_rank(pilots: [Pilot; 4], pilot_count: u32) -> u32 {
         if order[i] == 0 { return (i + 1).to_u32() }
     }
     1
+}
+
+pub fn player_won_match(pilots: [Pilot; 4], pilot_count: u32, game_mode: u32) -> bool {
+    let p0 = pilots[0]
+    if game_mode == GAME_FFA {
+        let pc = if pilot_count > 4 { 4u32 } else { pilot_count }
+        if p0.score <= 0 { return false }
+        for j in 1u32..pc {
+            let r = pilots[j.to_u64()]
+            if r.score > p0.score { return false }
+            if r.score == p0.score {
+                if r.midairs_count > p0.midairs_count { return false }
+                if r.midairs_count == p0.midairs_count && r.stomps_count >= p0.stomps_count { return false }
+            }
+        }
+        true
+    } else {
+        p0.score > pilots[1].score
+    }
 }
 
 pub fn spawn_blood_decals(
@@ -352,7 +400,12 @@ pub fn spawn_blood_decals(
         if gota.physics.bvh_raycast_slices(nodes, tris, origin, dir, 28.0) is .Some(hit) {
             if hit.surface_id == 5 { continue }
             let uv = blood_splat_uv(next_rng(mut rng))
-            let sz = 0.85 + next_rng_f32(mut rng) * 0.95
+            let is_curved = hit.surface_id == 2 || hit.surface_id == 3
+            let sz = if is_curved {
+                0.45 + next_rng_f32(mut rng) * 0.35
+            } else {
+                0.85 + next_rng_f32(mut rng) * 0.85
+            }
             let tang = gota.math.vec3(next_rng_signed(mut rng), 0.1, next_rng_signed(mut rng))
             decals.spawn_uv(
                 hit.pos,
@@ -369,36 +422,56 @@ pub fn spawn_blood_decals(
     }
 }
 
-pub fn spawn_rocket_contrail(
-    mut particles: gota.vfx.ParticlePool,
-    mut rng: u32,
-    pos: gota.math.Vec3,
+pub fn alloc_rocket_trail(
+    mut trails: [RocketTrail; 16],
+    start_pos: gota.math.Vec3,
     overdrive: bool,
+) -> i32 {
+    let best: u64 = 0
+    let found = false
+    let min_cnt: u32 = 999
+    for i in 0u64..MAX_TRAILS {
+        if !trails[i].active || trails[i].trail.count == 0 {
+            best = i
+            found = true
+            break
+        }
+        if trails[i].trail.count < min_cnt {
+            min_cnt = trails[i].trail.count
+            best = i
+        }
+    }
+    let _ = found
+    let rt = RocketTrail {
+        trail: gota.vfx.RibbonTrail.new(0.28)
+        overdrive
+        active: true
+    }
+    let r: f32 = if overdrive { 0.22 } else { 0.97 }
+    let g: f32 = if overdrive { 0.88 } else { 0.94 }
+    let b: f32 = if overdrive { 1.0 } else { 0.90 }
+    let w: f32 = if overdrive { 0.62 } else { 0.72 }
+    let life: f32 = if overdrive { 0.38 } else { 0.50 }
+    let _ = rt.trail.push_point(start_pos, w, life, r, g, b, 0.90)
+    trails[best] = rt
+    best.to_i32()
+}
+
+pub fn push_rocket_trail_point(
+    mut trails: [RocketTrail; 16],
+    trail_idx: i32,
+    pos: gota.math.Vec3,
 ) {
-    let sm = UV_SMOKE_TRAIL
-    particles.spawn(gota.vfx.Particle {
-        pos
-        vel: gota.math.vec3(next_rng_signed(mut rng) * 0.35, 0.28, next_rng_signed(mut rng) * 0.35)
-        gravity: gota.math.ZERO
-        tumble_axis: gota.math.vec3(0.0, 0.0, 1.0)
-        drag: 1.8
-        spin: next_rng_signed(mut rng) * 1.8
-        angle: next_rng_signed(mut rng) * gota.math.PI
-        start_size: if overdrive { 0.56 } else { 0.52 }
-        end_size: if overdrive { 1.35 } else { 1.45 }
-        r: if overdrive { 0.22 } else { 0.95 }
-        g: if overdrive { 0.86 } else { 0.94 }
-        b: if overdrive { 1.0 } else { 0.92 }
-        a: if overdrive { 0.86 } else { 0.78 }
-        u0: sm.u0
-        v0: sm.v0
-        u1: sm.u1
-        v1: sm.v1
-        age: 0.0
-        lifetime: if overdrive { 0.38 } else { 0.48 }
-        billboard: true
-        alive: true
-    })
+    if trail_idx < 0 || trail_idx.to_u64() >= MAX_TRAILS { return }
+    let idx = trail_idx.to_u64()
+    if !trails[idx].active { return }
+    let od = trails[idx].overdrive
+    let r: f32 = if od { 0.22 } else { 0.97 }
+    let g: f32 = if od { 0.88 } else { 0.94 }
+    let b: f32 = if od { 1.0 } else { 0.90 }
+    let w: f32 = if od { 0.62 } else { 0.72 }
+    let life: f32 = if od { 0.38 } else { 0.50 }
+    let _ = trails[idx].trail.push_point(pos, w, life, r, g, b, 0.92)
 }
 
 pub fn spawn_gib_burst(
@@ -417,8 +490,8 @@ pub fn spawn_gib_burst(
         drag: 0.0
         spin: 2.0
         angle: next_rng_signed(mut rng) * gota.math.PI
-        start_size: 1.35
-        end_size: 7.4
+        start_size: 1.50
+        end_size: 7.8
         r: if overdrive { 0.38 } else { 1.0 }
         g: if overdrive { 0.92 } else { 0.94 }
         b: if overdrive { 1.0 } else { 0.94 }
@@ -440,12 +513,12 @@ pub fn spawn_gib_burst(
         drag: 0.0
         spin: -3.2
         angle: next_rng_signed(mut rng) * gota.math.PI
-        start_size: 0.85
-        end_size: 4.8
+        start_size: 0.95
+        end_size: 5.2
         r: if overdrive { 0.55 } else { 1.0 }
         g: if overdrive { 0.96 } else { 0.86 }
         b: if overdrive { 1.0 } else { 0.86 }
-        a: 0.92
+        a: 0.95
         u0: sw.u0
         v0: sw.v0
         u1: sw.u1
@@ -460,7 +533,7 @@ pub fn spawn_gib_burst(
     particles.spawn_burst_uv(
         origin,
         gota.math.vec3(0.0, 1.0, 0.0),
-        32,
+        34,
         5.5,
         16.5,
         0.48,
@@ -507,10 +580,10 @@ pub fn spawn_gib_burst(
                 yaw: next_rng_signed(mut rng) * gota.math.PI
                 pitch: next_rng_signed(mut rng) * gota.math.PI
                 spin: (3.5 + next_rng_f32(mut rng) * 7.0) * (if spawned % 2 == 0 { 1.0 } else { -1.0 })
-                scale: 0.14 + next_rng_f32(mut rng) * 0.15
+                scale: 0.07 + next_rng_f32(mut rng) * 0.06
                 age: 0.0
                 lifetime: 2.2
-                is_crimson: (spawned % 3 == 0)
+                kind: spawned % 3
             }
             spawned += 1
         }
@@ -531,7 +604,7 @@ pub fn spawn_explosion_vfx(
                 active: true
                 pos: origin
                 age: 0.0
-                duration: if is_gib { 0.46 } else { 0.28 }
+                duration: if is_gib { 0.48 } else { 0.30 }
                 overdrive
                 is_gib
             }
@@ -548,18 +621,18 @@ pub fn spawn_explosion_vfx(
         drag: 0.0
         spin: 1.5
         angle: next_rng_signed(mut rng) * gota.math.PI
-        start_size: if is_gib { 1.15 } else { 0.65 }
-        end_size: if is_gib { 6.2 } else { 3.8 }
+        start_size: if is_gib { 1.25 } else { 0.70 }
+        end_size: if is_gib { 6.6 } else { 4.0 }
         r: if overdrive { 0.35 } else { 1.0 }
         g: if overdrive { 0.90 } else { 0.88 }
         b: if overdrive { 1.0 } else { 0.86 }
-        a: 0.95
+        a: 0.96
         u0: sw.u0
         v0: sw.v0
         u1: sw.u1
         v1: sw.v1
         age: 0.0
-        lifetime: 0.32
+        lifetime: 0.34
         billboard: true
         alive: true
     })
@@ -573,8 +646,8 @@ pub fn spawn_explosion_vfx(
         drag: 0.0
         spin: -2.0
         angle: next_rng_signed(mut rng) * gota.math.PI
-        start_size: if is_gib { 2.8 } else { 1.8 }
-        end_size: if is_gib { 4.4 } else { 2.6 }
+        start_size: if is_gib { 2.6 } else { 1.7 }
+        end_size: if is_gib { 4.2 } else { 2.5 }
         r: if overdrive { 0.45 } else { 1.0 }
         g: if overdrive { 0.92 } else { 0.96 }
         b: if overdrive { 1.0 } else { 0.90 }
@@ -588,24 +661,4 @@ pub fn spawn_explosion_vfx(
         billboard: true
         alive: true
     })
-
-    let sm = UV_SMOKE_TRAIL
-    particles.spawn_burst_uv(
-        origin,
-        gota.math.vec3(0.0, 1.0, 0.0),
-        7,
-        1.8,
-        5.5,
-        0.75,
-        1.95,
-        0.52,
-        -1.5,
-        2.5,
-        if overdrive { 0.55 } else { 0.95 },
-        if overdrive { 0.92 } else { 0.92 },
-        if overdrive { 1.0 } else { 0.90 },
-        0.65,
-        true,
-        sm.u0, sm.v0, sm.u1, sm.v1,
-    )
 }

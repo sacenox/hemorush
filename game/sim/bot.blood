@@ -10,6 +10,10 @@ pub struct BotBrain {
     pub aim_jitter_yaw: f32
     pub aim_jitter_pitch: f32
     pub jitter_timer: f32
+    pub last_pos: gota.math.Vec3
+    pub stuck_timer: f32
+    pub last_target_id: i32
+    pub last_target_air: bool
 }
 
 pub const EMPTY_BOT_BRAIN: BotBrain = BotBrain {
@@ -20,6 +24,10 @@ pub const EMPTY_BOT_BRAIN: BotBrain = BotBrain {
     aim_jitter_yaw: 0.0
     aim_jitter_pitch: 0.0
     jitter_timer: 0.2
+    last_pos: gota.math.ZERO
+    stuck_timer: 0.0
+    last_target_id: -1
+    last_target_air: false
 }
 
 @repr(C)
@@ -42,12 +50,14 @@ pub fn bot_skill_params(skill: u32) -> (f32, f32, f32, f32) {
     }
 }
 
-pub fn compute_ballistic_intercept(
+pub fn compute_ballistic_intercept_bvh(
     shooter_eye: gota.math.Vec3,
     target_pos: gota.math.Vec3,
     target_vel: gota.math.Vec3,
     rocket_speed: f32,
     gravity: f32,
+    nodes: [gota.physics.BvhNode],
+    tris: [gota.physics.Tri],
 ) -> gota.math.Vec3 {
     let dist0 = target_pos.sub(shooter_eye).len()
     let t = gota.math.clampf(dist0 / gota.math.maxf(rocket_speed, 1.0), 0.02, 1.25)
@@ -56,9 +66,11 @@ pub fn compute_ballistic_intercept(
         target_pos.y + target_vel.y * t - 0.5 * gravity * t * t,
         target_pos.z + target_vel.z * t,
     )
-    if pred.y < 0.85 {
-        pred.y = 0.85
-    }
+    let floor_probe = gota.math.vec3(pred.x, gota.math.maxf(pred.y + 4.0, 6.0), pred.z)
+    let floor_y = floor_probe.y - gota.physics.ground_trace_height_slices(nodes, tris, floor_probe, 48.0)
+    let min_y = gota.math.maxf(floor_y + 0.85, 0.85)
+    if pred.y < min_y { pred.y = min_y }
+
     let dist1 = pred.sub(shooter_eye).len()
     let t1 = gota.math.clampf(dist1 / gota.math.maxf(rocket_speed, 1.0), 0.02, 1.25)
     let pred1 = gota.math.vec3(
@@ -66,10 +78,23 @@ pub fn compute_ballistic_intercept(
         target_pos.y + target_vel.y * t1 - 0.5 * gravity * t1 * t1,
         target_pos.z + target_vel.z * t1,
     )
-    if pred1.y < 0.85 {
-        pred1.y = 0.85
-    }
+    let floor_probe1 = gota.math.vec3(pred1.x, gota.math.maxf(pred1.y + 4.0, 6.0), pred1.z)
+    let floor_y1 = floor_probe1.y - gota.physics.ground_trace_height_slices(nodes, tris, floor_probe1, 48.0)
+    let min_y1 = gota.math.maxf(floor_y1 + 0.85, 0.85)
+    if pred1.y < min_y1 { pred1.y = min_y1 }
     pred1
+}
+
+pub fn compute_ballistic_intercept(
+    shooter_eye: gota.math.Vec3,
+    target_pos: gota.math.Vec3,
+    target_vel: gota.math.Vec3,
+    rocket_speed: f32,
+    gravity: f32,
+) -> gota.math.Vec3 {
+    let empty_nodes = [gota.physics.EMPTY_BVH_NODE; 1]
+    let empty_tris = [gota.physics.EMPTY_TRI; 1]
+    compute_ballistic_intercept_bvh(shooter_eye, target_pos, target_vel, rocket_speed, gravity, empty_nodes[0..0], empty_tris[0..0])
 }
 
 pub fn dir_to_yaw_pitch(dir: gota.math.Vec3) -> (f32, f32) {
@@ -90,8 +115,11 @@ pub fn select_bot_target(
     self_id: u32,
     pilots: [Pilot; 4],
     pilot_count: u32,
+    nodes: [gota.physics.BvhNode],
+    tris: [gota.physics.Tri],
 ) -> i32 {
     let me = pilots[self_id.to_u64()]
+    let my_eye = me.eye()
     let best_id: i32 = -1
     let best_score: f32 = -1.0e9
     let n = if pilot_count > 4 { 4u32 } else { pilot_count }
@@ -99,9 +127,15 @@ pub fn select_bot_target(
         if j == self_id { continue }
         let cand = pilots[j.to_u64()]
         if !cand.alive { continue }
-        let dist = cand.body.pos.sub(me.body.pos).len()
+        let delta = cand.body.pos.sub(my_eye)
+        let dist = delta.len()
         let air_bonus: f32 = if cand.body.grounded == 0 { 9.0 + cand.body.pos.y * 0.6 } else { 0.0 }
-        let score = air_bonus - dist
+        let los_bonus: f32 = if dist > 1.0 && gota.physics.bvh_raycast_slices(nodes, tris, my_eye, delta, dist - 0.6) is .Some(_) {
+            -7.5
+        } else {
+            4.0
+        }
+        let score = air_bonus + los_bonus - dist
         if score > best_score {
             best_score = score
             best_id = j.to_i32()
@@ -146,13 +180,32 @@ pub fn step_bot_ai(
         brain.reaction_timer = gota.math.maxf(0.0, brain.reaction_timer - dt)
     }
 
-    let tgt_idx = select_bot_target(self_id, pilots, pilot_count)
+    let moved_xz = gota.math.sqrtf(
+        (bot.body.pos.x - brain.last_pos.x) * (bot.body.pos.x - brain.last_pos.x)
+            + (bot.body.pos.z - brain.last_pos.z) * (bot.body.pos.z - brain.last_pos.z),
+    )
+    brain.last_pos = bot.body.pos
+    let unstuck_jump = false
+    if moved_xz < 0.50 * dt {
+        brain.stuck_timer += dt
+        if brain.stuck_timer >= 0.60 {
+            brain.strafe_dir = -brain.strafe_dir
+            brain.stuck_timer = 0.0
+            unstuck_jump = true
+        }
+    } else {
+        brain.stuck_timer = gota.math.maxf(0.0, brain.stuck_timer - dt * 2.0)
+    }
+
+    let tgt_idx = select_bot_target(self_id, pilots, pilot_count, nodes, tris)
     if tgt_idx < 0 {
+        brain.last_target_id = -1
+        brain.last_target_air = false
         let to_center = gota.math.vec3(-bot.body.pos.x, 0.0, -bot.body.pos.z).normalize_or(gota.math.vec3(0.0, 0.0, -1.0))
         let (wy, _) = dir_to_yaw_pitch(to_center)
         return BotCommand {
             wish_dir: to_center
-            jump: false
+            jump: unstuck_jump
             fire: false
             desired_yaw: angle_lerp(bot.yaw, wy, turn_rate * dt)
             desired_pitch: gota.math.lerpf(bot.pitch, 0.0, turn_rate * dt)
@@ -181,22 +234,30 @@ pub fn step_bot_ai(
         }
     }
 
-    let wish = if chase_vial {
+    let raw_wish = if chase_vial {
         vial_dir
     } else {
         let radial: f32 = if horiz_dist > 14.0 { 0.85 } else if horiz_dist < 5.5 { -0.75 } else { 0.1 }
-        let raw = fwd_to_t.scale(radial).add(right_to_t.scale(brain.strafe_dir * 0.90))
+        fwd_to_t.scale(radial).add(right_to_t.scale(brain.strafe_dir * 0.90))
+    }
+    if arena == ARENA_AMPHI_RING {
+        let r2 = bot.body.pos.x * bot.body.pos.x + bot.body.pos.z * bot.body.pos.z
+        if r2 > 15.8 * 15.8 {
+            raw_wish.x -= bot.body.pos.x * 0.18
+            raw_wish.z -= bot.body.pos.z * 0.18
+        }
+    } else {
         if gota.math.absf(bot.body.pos.x) > bx_lim - 1.2 {
-            raw.x -= bot.body.pos.x * 0.18
+            raw_wish.x -= bot.body.pos.x * 0.20
         }
         if gota.math.absf(bot.body.pos.z) > bz_lim - 1.2 {
-            raw.z -= bot.body.pos.z * 0.18
+            raw_wish.z -= bot.body.pos.z * 0.20
         }
-        raw.normalize_or(right_to_t)
     }
+    let wish = raw_wish.normalize_or(right_to_t)
 
     let do_rj = false
-    let jump = false
+    let jump = unstuck_jump
     if bot.body.grounded != 0 && bot.fire_cooldown <= 0.0 && brain.rj_timer <= 0.0 {
         let target_above = target.body.pos.y > bot.body.pos.y + 2.4
         let rj_chance: f32 = if skill == SKILL_ACE { 0.55 } else if skill == SKILL_PRO { 0.28 } else { 0.10 }
@@ -220,21 +281,33 @@ pub fn step_bot_ai(
     }
 
     let target_feet = target.feet()
-    let target_h_u = meters_to_units(
-        gota.physics.ground_trace_height_slices(nodes, tris, target_feet, 44.0),
-    )
+    let target_h_m = gota.physics.ground_trace_height_slices(nodes, tris, target_feet, 44.0)
+    let target_h_u = meters_to_units(target_h_m)
     let is_airborne = target_h_u >= min_height_u && target_h_u >= HARD_FLOOR_CUTOFF_U
 
+    if tgt_idx != brain.last_target_id || (!brain.last_target_air && is_airborne) {
+        brain.reaction_timer = gota.math.maxf(brain.reaction_timer, react_window)
+    }
+    brain.last_target_id = tgt_idx
+    brain.last_target_air = is_airborne
+
+    let r_spd = bot.rocket_speed()
     let aim_point = if is_airborne {
-        compute_ballistic_intercept(
+        compute_ballistic_intercept_bvh(
             bot_eye,
             target.body.pos,
             target.body.vel,
-            bot.rocket_speed(),
+            r_spd,
             gota.physics.DEFAULT_QW_CAPSULE_CONFIG.gravity,
+            nodes,
+            tris,
         )
     } else {
-        gota.math.vec3(target_feet.x, target_feet.y - 0.18, target_feet.z)
+        let lead_t = gota.math.clampf(horiz_dist / gota.math.maxf(r_spd, 1.0), 0.02, 0.65)
+        let pred_x = target_feet.x + target.body.vel.x * lead_t
+        let pred_z = target_feet.z + target.body.vel.z * lead_t
+        let floor_y = target_feet.y - target_h_m
+        gota.math.vec3(pred_x, floor_y - 0.12, pred_z)
     }
 
     let aim_vec = aim_point.sub(bot_eye)

@@ -18,9 +18,12 @@ pub struct State {
     pub rng: u32
     pub fire_held: bool
     pub fire_queued: bool
+    pub was_pointer_locked: bool
+    pub bvh_truncated: bool
     pub vm_recoil: f32
     pub muzzle_flash_timer: f32
     pub muzzle_angle: f32
+    pub last_spawn_idx: [u32; 4]
     pub pilots: [Pilot; 4]
     pub bot_brains: [BotBrain; 4]
     pub fps_cam: gota.camera.FpsCamera
@@ -31,6 +34,7 @@ pub struct State {
     pub banner: CalloutBanner
     pub killfeed: [KillFeedEntry; 3]
     pub rockets: [Rocket; 24]
+    pub trails: [RocketTrail; 16]
     pub vials: [VialDrop; 16]
     pub flashes: [ExplosionFlash; 12]
     pub gibs: [GibChunk; 32]
@@ -49,6 +53,7 @@ pub fn State.rebuild_bvh(mut s: State, arena: u32) {
     s.bvh_nodes = [gota.physics.EMPTY_BVH_NODE; 2048]
     s.bvh_tris = [gota.physics.EMPTY_TRI; 1024]
     let res = build_arena_bvh(clamped, mut s.bvh_nodes, mut s.bvh_tris)
+    s.bvh_truncated = res.truncated
     s.bvh_node_count = res.nodes
     s.bvh_tri_count = res.tris
 }
@@ -70,9 +75,12 @@ pub fn State.init(mut s: State) {
     s.rng = 0x7A91_4C2Du32
     s.fire_held = false
     s.fire_queued = false
+    s.was_pointer_locked = false
+    s.bvh_truncated = false
     s.vm_recoil = 0.0
     s.muzzle_flash_timer = 0.0
     s.muzzle_angle = 0.0
+    s.last_spawn_idx = [0u32, 1u32, 2u32, 3u32]
     s.pilots = [EMPTY_PILOT; 4]
     s.bot_brains = [EMPTY_BOT_BRAIN; 4]
     for i in 0u32..4u32 {
@@ -82,18 +90,21 @@ pub fn State.init(mut s: State) {
     s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), s.pilots[0].yaw, gota.camera.DEFAULT_FPS_CAMERA_CONFIG)
     s.input = gota.input.InputState.new()
     s.sfx = gota.audio.SoundQueue.new()
-    s.sfx.configure(SFX_ROCKET_FIRE, 0.08, 0.05, 0.05)
-    s.sfx.configure(SFX_ROCKET_OVERDRIVE, 0.08, 0.04, 0.04)
-    s.sfx.configure(SFX_EXPLOSION, 0.04, 0.08, 0.08)
-    s.sfx.configure(SFX_MIDAIR_GIB, 0.05, 0.06, 0.04)
-    s.sfx.configure(SFX_JUMP, 0.08, 0.07, 0.05)
-    s.sfx.configure(SFX_LAND, 0.08, 0.08, 0.08)
+    s.sfx.configure(SFX_ROCKET_FIRE, 0.02, 0.05, 0.05)
+    s.sfx.configure(SFX_ROCKET_OVERDRIVE, 0.02, 0.04, 0.04)
+    s.sfx.configure(SFX_EXPLOSION, 0.02, 0.08, 0.08)
+    s.sfx.configure(SFX_MIDAIR_GIB, 0.02, 0.06, 0.04)
+    s.sfx.configure(SFX_JUMP, 0.02, 0.07, 0.05)
+    s.sfx.configure(SFX_LAND, 0.02, 0.08, 0.08)
+    s.sfx.configure(SFX_JUMPPAD, 0.02, 0.05, 0.04)
+    s.sfx.configure(SFX_VIAL_PICKUP, 0.02, 0.04, 0.04)
     s.sfx.configure(SFX_UI_CLICK, 0.03, 0.03, 0.02)
     s.stats = EMPTY_STATS
     s.records = EMPTY_RECORDS
     s.banner = EMPTY_BANNER
     s.killfeed = [EMPTY_KILLFEED; 3]
     s.rockets = [DEAD_ROCKET; 24]
+    s.trails = [EMPTY_ROCKET_TRAIL; 16]
     s.vials = [DEAD_VIAL; 16]
     s.flashes = [DEAD_FLASH; 12]
     s.gibs = [DEAD_GIB; 32]
@@ -114,12 +125,15 @@ pub fn State.start_match(mut s: State) {
     s.pilot_count = if s.game_mode == GAME_FFA { 4 } else { 2 }
     s.fire_held = false
     s.fire_queued = false
+    s.was_pointer_locked = false
     s.vm_recoil = 0.0
     s.muzzle_flash_timer = 0.0
     for i in 0u32..4u32 {
         let (sp, syaw) = arena_spawn_point(s.selected_arena, i)
         s.pilots[i.to_u64()] = Pilot.spawn_at(sp, syaw, i > 0)
+        s.last_spawn_idx[i.to_u64()] = i
         s.bot_brains[i.to_u64()] = EMPTY_BOT_BRAIN
+        s.bot_brains[i.to_u64()].last_pos = sp
         s.bot_brains[i.to_u64()].strafe_dir = if i % 2 == 0 { 1.0 } else { -1.0 }
         s.bot_brains[i.to_u64()].rj_timer = 1.4 + i.to_f32() * 0.65
     }
@@ -128,6 +142,7 @@ pub fn State.start_match(mut s: State) {
     s.banner = EMPTY_BANNER
     s.killfeed = [EMPTY_KILLFEED; 3]
     s.rockets = [DEAD_ROCKET; 24]
+    s.trails = [EMPTY_ROCKET_TRAIL; 16]
     s.vials = [DEAD_VIAL; 16]
     s.flashes = [DEAD_FLASH; 12]
     s.gibs = [DEAD_GIB; 32]
@@ -159,24 +174,22 @@ pub fn State.load_records_validated(
 
 priv fn State.commit_match_records(mut s: State) {
     let changed = false
-    let ps = s.pilots[0].score
-    if ps > s.records.best_score && ps <= RECORD_MAX_SCORE {
+    let ps = if s.pilots[0].score > RECORD_MAX_SCORE { RECORD_MAX_SCORE } else { s.pilots[0].score }
+    if ps > s.records.best_score {
         s.records.best_score = ps
         changed = true
     }
-    if s.stats.max_height_u > s.records.best_height_u && s.stats.max_height_u <= RECORD_MAX_HEIGHT_U {
-        s.records.best_height_u = s.stats.max_height_u
+    let mh = if s.stats.max_height_u > RECORD_MAX_HEIGHT_U { RECORD_MAX_HEIGHT_U } else { s.stats.max_height_u }
+    if mh > s.records.best_height_u {
+        s.records.best_height_u = mh
         changed = true
     }
-    if s.stats.midairs > s.records.best_midairs && s.stats.midairs <= RECORD_MAX_MIDAIRS {
-        s.records.best_midairs = s.stats.midairs
+    let ma = if s.stats.midairs > RECORD_MAX_MIDAIRS { RECORD_MAX_MIDAIRS } else { s.stats.midairs }
+    if ma > s.records.best_midairs {
+        s.records.best_midairs = ma
         changed = true
     }
-    let won = if s.game_mode == GAME_FFA {
-        player_rank(s.pilots, s.pilot_count) == 1 && ps > 0
-    } else {
-        ps > s.pilots[1].score
-    }
+    let won = player_won_match(s.pilots, s.pilot_count, s.game_mode)
     if won && s.records.matches_won < RECORD_MAX_WINS {
         s.records.matches_won += 1
         changed = true
@@ -232,24 +245,19 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
     let od = shooter.overdrive_timer > 0.0
     let spd = shooter.rocket_speed()
 
-    let placed = false
-    for i in 0u64..MAX_ROCKETS {
-        if !s.rockets[i].active {
-            s.rockets[i] = Rocket {
-                active: true
-                owner
-                overdrive: od
-                pos: spawn_pos
-                vel: dir.scale(spd)
-                fire_y: shooter.body.pos.y
-                age: 0.0
-                trail_acc: 0.0
-            }
-            placed = true
-            break
+    let nodes = s.bvh_nodes[0..s.bvh_node_count]
+    let tris = s.bvh_tris[0..s.bvh_tri_count]
+    let span = spawn_pos.sub(eye)
+    let span_len = span.len()
+    let immediate_hit = false
+    let imm_pos = spawn_pos
+    if span_len > 1.0e-4 {
+        let span_dir = span.normalize_or(dir)
+        if gota.physics.bvh_raycast_slices(nodes, tris, eye, span_dir, span_len) is .Some(wh) {
+            immediate_hit = true
+            imm_pos = wh.pos
         }
     }
-    if !placed { return false }
 
     s.pilots[owner.to_u64()].fire_cooldown = ROCKET_COOLDOWN_SEC
     s.pilots[owner.to_u64()].shoot_anim_timer = 0.36
@@ -264,7 +272,41 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
     } else {
         s.play_spatial(cue, spawn_pos, 0.72, 0.96)
     }
-    true
+
+    if immediate_hit {
+        let rk = Rocket {
+            active: false
+            owner
+            overdrive: od
+            trail_idx: -1
+            pos: imm_pos
+            vel: dir.scale(spd)
+            fire_y: shooter.body.pos.y
+            age: 0.0
+        }
+        s.detonate_rocket(rk, imm_pos, -1)
+        return true
+    }
+
+    let placed = false
+    for i in 0u64..MAX_ROCKETS {
+        if !s.rockets[i].active {
+            let tid = alloc_rocket_trail(mut s.trails, spawn_pos, od)
+            s.rockets[i] = Rocket {
+                active: true
+                owner
+                overdrive: od
+                trail_idx: tid
+                pos: spawn_pos
+                vel: dir.scale(spd)
+                fire_y: shooter.body.pos.y
+                age: 0.0
+            }
+            placed = true
+            break
+        }
+    }
+    placed
 }
 
 priv fn State.gib_pilot(
@@ -297,9 +339,12 @@ priv fn State.gib_pilot(
 
     if is_stomp {
         s.pilots[victim_id.to_u64()].score -= STOMP_PENALTY_PTS
+        s.pilots[killer_id.to_u64()].stomps_count += 1
         s.push_killfeed(BANNER_STOMP, killer_id, victim_id, -STOMP_PENALTY_PTS, 0)
         if killer_id == 0 {
             s.stats.stomps += 1
+        }
+        if killer_id == 0 || victim_id == 0 {
             s.banner = CalloutBanner {
                 kind: BANNER_STOMP
                 points: -STOMP_PENALTY_PTS
@@ -322,6 +367,7 @@ priv fn State.gib_pilot(
         .Platinum => BANNER_PLATINUM
     }
     s.pilots[killer_id.to_u64()].score += pts
+    s.pilots[killer_id.to_u64()].midairs_count += 1
     s.push_killfeed(b_kind, killer_id, victim_id, pts, h_int)
 
     if killer_id == 0 {
@@ -359,6 +405,7 @@ priv fn State.gib_pilot(
 }
 
 priv fn State.detonate_rocket(mut s: State, rk: Rocket, hit_pos: gota.math.Vec3, direct_victim: i32) {
+    push_rocket_trail_point(mut s.trails, rk.trail_idx, hit_pos)
     spawn_explosion_vfx(mut s.particles, mut s.flashes, mut s.rng, hit_pos, rk.overdrive, false)
     s.play_spatial(SFX_EXPLOSION, hit_pos, 0.85, 1.0)
 
@@ -439,7 +486,7 @@ priv fn State.step_pilot_timers(mut p: Pilot, dt: f32) {
     if p.fire_cooldown > 0.0 {
         p.fire_cooldown = gota.math.maxf(0.0, p.fire_cooldown - dt)
     }
-    if p.overdrive_timer > 0.0 {
+    if p.alive && p.overdrive_timer > 0.0 {
         p.overdrive_timer = gota.math.maxf(0.0, p.overdrive_timer - dt)
     }
     if p.jumppad_cd > 0.0 {
@@ -507,10 +554,25 @@ priv fn State.check_head_stomps(mut s: State) {
     }
 }
 
+priv fn State.respawn_pilot_safe(mut s: State, pid: u32, cam_cfg: gota.camera.FpsCameraConfig) {
+    let pc = if s.pilot_count > 4 { 4u32 } else { s.pilot_count }
+    let idx = pid.to_u64()
+    let (sp, syaw, sp_idx) = pick_far_spawn_multi(s.selected_arena, s.pilots, pc, pid, s.last_spawn_idx[idx])
+    s.last_spawn_idx[idx] = sp_idx
+    s.pilots[idx].respawn(sp, syaw)
+    if pid == 0 {
+        s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), syaw, cam_cfg)
+    } else {
+        s.bot_brains[idx].last_pos = sp
+        s.bot_brains[idx].stuck_timer = 0.0
+    }
+}
+
 pub fn State.step_sim(mut s: State, dt: f32) {
     let nodes = s.bvh_nodes[0..s.bvh_node_count]
     let tris = s.bvh_tris[0..s.bvh_tri_count]
     let cfg = gota.physics.DEFAULT_QW_CAPSULE_CONFIG
+    let cam_cfg = gota.camera.DEFAULT_FPS_CAMERA_CONFIG
     let pc = if s.pilot_count > 4 { 4u32 } else { s.pilot_count }
 
     s.match_timer = gota.math.maxf(0.0, s.match_timer - dt)
@@ -548,7 +610,6 @@ pub fn State.step_sim(mut s: State, dt: f32) {
 
     let (ldx, ldy) = s.input.consume_look()
     let (pad_rx, pad_ry) = s.input.look_axes()
-    let cam_cfg = gota.camera.DEFAULT_FPS_CAMERA_CONFIG
     s.fps_cam.look(ldx + pad_rx * 950.0 * dt, ldy + pad_ry * 750.0 * dt, cam_cfg)
     s.pilots[0].yaw = s.fps_cam.yaw
     s.pilots[0].pitch = s.fps_cam.pitch
@@ -577,7 +638,9 @@ pub fn State.step_sim(mut s: State, dt: f32) {
             let _ = s.sfx.push(SFX_LAND, gota.math.clampf(res.land_speed * 0.06, 0.25, 0.80), 1.0, 0.0)
         }
         s.check_jumppads(0)
-        if s.fire_held || s.fire_queued {
+        if s.pilots[0].body.pos.y < ABYSS_Y_LIMIT {
+            s.respawn_pilot_safe(0, cam_cfg)
+        } else if s.fire_held || s.fire_queued {
             s.fire_queued = false
             let _ = s.fire_rocket(0)
         }
@@ -587,9 +650,7 @@ pub fn State.step_sim(mut s: State, dt: f32) {
         s.input.jump_queued = false
         s.fire_queued = false
         if manual || s.pilots[0].respawn_timer <= 0.0 {
-            let (sp, syaw) = pick_far_spawn_multi(s.selected_arena, s.pilots, pc, 0)
-            s.pilots[0].respawn(sp, syaw)
-            s.fps_cam = gota.camera.FpsCamera.new(s.pilots[0].eye(), syaw, cam_cfg)
+            s.respawn_pilot_safe(0, cam_cfg)
         }
     }
 
@@ -627,14 +688,15 @@ pub fn State.step_sim(mut s: State, dt: f32) {
                 s.play_spatial(SFX_JUMP, s.pilots[idx].body.pos, 0.42, 1.05)
             }
             s.check_jumppads(pid)
-            if cmd.fire {
+            if s.pilots[idx].body.pos.y < ABYSS_Y_LIMIT {
+                s.respawn_pilot_safe(pid, cam_cfg)
+            } else if cmd.fire {
                 let _ = s.fire_rocket(pid)
             }
         } else {
             s.pilots[idx].respawn_timer -= dt
             if s.pilots[idx].respawn_timer <= 0.0 {
-                let (sp, syaw) = pick_far_spawn_multi(s.selected_arena, s.pilots, pc, pid)
-                s.pilots[idx].respawn(sp, syaw)
+                s.respawn_pilot_safe(pid, cam_cfg)
             }
         }
     }
@@ -692,13 +754,16 @@ pub fn State.step_sim(mut s: State, dt: f32) {
             s.detonate_rocket(rk, hit_pos, hit_victim)
         } else {
             rk.pos = next_pos
-            rk.trail_acc += dt
-            let trail_step: f32 = if rk.overdrive { 0.009 } else { 0.013 }
-            if rk.trail_acc >= trail_step {
-                rk.trail_acc = 0.0
-                spawn_rocket_contrail(mut s.particles, mut s.rng, rk.pos, rk.overdrive)
-            }
+            push_rocket_trail_point(mut s.trails, rk.trail_idx, rk.pos)
             s.rockets[i] = rk
+        }
+    }
+
+    for i in 0u64..MAX_TRAILS {
+        if !s.trails[i].active { continue }
+        let rem = s.trails[i].trail.step(dt)
+        if rem == 0 {
+            s.trails[i].active = false
         }
     }
 
@@ -713,15 +778,44 @@ pub fn State.step_sim(mut s: State, dt: f32) {
             continue
         }
         v.vel.y -= 20.0 * dt
-        v.pos = v.pos.add(v.vel.scale(dt))
-        if v.pos.y < 0.10 {
-            v.pos.y = 0.10
-            v.vel.y = 0.0
-            v.vel.x *= 0.82
-            v.vel.z *= 0.82
+        let prev_pos = v.pos
+        let next_p = prev_pos.add(v.vel.scale(dt))
+        if s.selected_arena == ARENA_AMPHI_RING {
+            let r2 = next_p.x * next_p.x + next_p.z * next_p.z
+            if r2 > 17.4 * 17.4 {
+                let sc_r = 17.4 / gota.math.sqrtf(r2)
+                next_p.x *= sc_r
+                next_p.z *= sc_r
+                v.vel.x *= -0.35
+                v.vel.z *= -0.35
+            }
+        } else {
+            next_p.x = gota.math.clampf(next_p.x, -bx_lim, bx_lim)
+            next_p.z = gota.math.clampf(next_p.z, -bz_lim, bz_lim)
         }
-        v.pos.x = gota.math.clampf(v.pos.x, -bx_lim, bx_lim)
-        v.pos.z = gota.math.clampf(v.pos.z, -bz_lim, bz_lim)
+
+        let mv = next_p.sub(prev_pos)
+        let mv_len = mv.len()
+        if v.vel.y <= 0.0 && mv_len > 1.0e-5 {
+            if gota.physics.bvh_raycast_slices(nodes, tris, prev_pos, mv, mv_len + 0.16) is .Some(vh) {
+                next_p = gota.math.vec3(vh.pos.x, vh.pos.y + 0.15, vh.pos.z)
+                v.vel.y = 0.0
+                v.vel.x *= 0.72
+                v.vel.z *= 0.72
+            }
+        }
+        let probe_h = gota.physics.ground_trace_height_slices(nodes, tris, next_p, 1.5)
+        if probe_h < 0.15 && v.vel.y <= 0.0 {
+            next_p.y = next_p.y - probe_h + 0.15
+            v.vel.y = 0.0
+            v.vel.x *= 0.75
+            v.vel.z *= 0.75
+        }
+        if next_p.y < 0.15 {
+            next_p.y = 0.15
+            v.vel.y = 0.0
+        }
+        v.pos = next_p
         s.vials[i] = v
 
         for pid in 0u32..pc {
@@ -766,38 +860,22 @@ pub fn State.step_sim(mut s: State, dt: f32) {
     let _ = s.decals.step(dt)
 }
 
-priv fn spawn_contrail_strip(
-    mut particles: gota.vfx.ParticlePool,
+priv fn spawn_preset_ribbon(
+    mut trails: [RocketTrail; 16],
     from: gota.math.Vec3,
     to: gota.math.Vec3,
     steps: u32,
     overdrive: bool,
 ) {
-    let sm = UV_SMOKE_TRAIL
-    for k in 0u32..steps {
+    let tid = alloc_rocket_trail(mut trails, from, overdrive)
+    for k in 1u32..=steps {
         let t = k.to_f32() / steps.to_f32()
-        let p = from.lerp(to, t)
-        particles.spawn(gota.vfx.Particle {
-            pos: p
-            vel: gota.math.ZERO
-            gravity: gota.math.ZERO
-            tumble_axis: gota.math.vec3(0.0, 0.0, 1.0)
-            drag: 0.0
-            spin: 0.0
-            angle: t * 3.4
-            start_size: 0.48 + t * 0.58
-            end_size: 1.05
-            r: if overdrive { 0.22 } else { 0.96 }
-            g: if overdrive { 0.86 } else { 0.94 }
-            b: if overdrive { 1.0 } else { 0.92 }
-            a: 0.88 * (1.0 - t * 0.40)
-            u0: sm.u0, v0: sm.v0, u1: sm.u1, v1: sm.v1
-            age: 0.03, lifetime: 1.0, billboard: true, alive: true
-        })
+        push_rocket_trail_point(mut trails, tid, from.lerp(to, t))
     }
 }
 
 pub fn State.apply_shot_preset(mut s: State, preset: u32) {
+    if preset == 0 || preset > 6 { return }
     if preset == 5 {
         s.selected_arena = ARENA_AMPHI_RING
         s.game_mode = GAME_FFA
@@ -881,12 +959,12 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         s.pilots[1].pitch = -0.30
 
         s.rockets[0] = Rocket {
-            active: true, owner: 0, overdrive: true
+            active: true, owner: 0, overdrive: true, trail_idx: 0
             pos: gota.math.vec3(-0.6, 8.2, 0.4)
             vel: gota.math.vec3(28.0, 16.0, -28.0)
-            fire_y: 5.2, age: 0.16, trail_acc: 0.0
+            fire_y: 5.2, age: 0.16
         }
-        spawn_contrail_strip(mut s.particles, gota.math.vec3(-0.6, 8.2, 0.4), gota.math.vec3(-4.2, 5.8, 4.0), 10, true)
+        spawn_preset_ribbon(mut s.trails, gota.math.vec3(-4.2, 5.8, 4.0), gota.math.vec3(-0.6, 8.2, 0.4), 14, true)
         s.pilots[0].overdrive_timer = 22.0
         spawn_blood_decals(mut s.decals, nodes, tris, gota.math.vec3(0.0, 2.0, -4.0), mut s.rng, 5)
         spawn_blood_decals(mut s.decals, nodes, tris, gota.math.vec3(5.0, 2.2, 1.0), mut s.rng, 4)
@@ -921,19 +999,19 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         s.pilots[3].yaw = 3.1
 
         s.rockets[0] = Rocket {
-            active: true, owner: 0, overdrive: false
+            active: true, owner: 0, overdrive: false, trail_idx: 0
             pos: gota.math.vec3(1.8, 5.6, 2.2)
             vel: gota.math.vec3(7.0, 5.0, -28.0)
-            fire_y: 4.2, age: 0.2, trail_acc: 0.0
+            fire_y: 4.2, age: 0.2
         }
-        spawn_contrail_strip(mut s.particles, gota.math.vec3(1.8, 5.6, 2.2), gota.math.vec3(-0.2, 4.4, 8.8), 10, false)
+        spawn_preset_ribbon(mut s.trails, gota.math.vec3(-0.2, 4.4, 8.8), gota.math.vec3(1.8, 5.6, 2.2), 14, false)
         s.rockets[1] = Rocket {
-            active: true, owner: 1, overdrive: false
+            active: true, owner: 1, overdrive: false, trail_idx: 1
             pos: gota.math.vec3(-1.4, 7.6, -4.4)
             vel: gota.math.vec3(26.0, -4.0, -6.0)
-            fire_y: 8.2, age: 0.14, trail_acc: 0.0
+            fire_y: 8.2, age: 0.14
         }
-        spawn_contrail_strip(mut s.particles, gota.math.vec3(-1.4, 7.6, -4.4), gota.math.vec3(-4.2, 8.0, -3.6), 7, false)
+        spawn_preset_ribbon(mut s.trails, gota.math.vec3(-4.2, 8.0, -3.6), gota.math.vec3(-1.4, 7.6, -4.4), 10, false)
         s.vials[0] = VialDrop { active: true, pos: gota.math.vec3(-3.0, 0.2, 3.2), vel: gota.math.ZERO, age: 0.0, spin: 0.9 }
         spawn_blood_decals(mut s.decals, nodes, tris, gota.math.vec3(0.0, 2.0, -3.0), mut s.rng, 5)
         spawn_blood_decals(mut s.decals, nodes, tris, gota.math.vec3(-6.0, 2.2, 2.0), mut s.rng, 4)
@@ -971,12 +1049,12 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         s.pilots[1].yaw = 2.85
         s.pilots[1].pitch = -0.25
         s.rockets[0] = Rocket {
-            active: true, owner: 0, overdrive: false
+            active: true, owner: 0, overdrive: false, trail_idx: 0
             pos: gota.math.vec3(-0.3, 4.6, 0.2)
             vel: gota.math.vec3(10.0, 9.5, -26.0)
-            fire_y: 2.5, age: 0.20, trail_acc: 0.0
+            fire_y: 2.5, age: 0.20
         }
-        spawn_contrail_strip(mut s.particles, gota.math.vec3(-0.3, 4.6, 0.2), gota.math.vec3(-2.0, 2.8, 4.8), 11, false)
+        spawn_preset_ribbon(mut s.trails, gota.math.vec3(-2.2, 2.6, 4.8), gota.math.vec3(-0.3, 4.6, 0.2), 14, false)
         s.vials[0] = VialDrop {
             active: true, pos: gota.math.vec3(-5.2, 0.2, -1.8), vel: gota.math.ZERO, age: 0.0, spin: 0.8
         }
@@ -990,7 +1068,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
         s.pilots[1].yaw = 2.80
         s.pilots[1].pitch = -0.35
         s.vm_recoil = 0.42
-        s.muzzle_flash_timer = 0.085
+        s.muzzle_flash_timer = 0.095
         s.muzzle_angle = 0.35
         s.banner = CalloutBanner {
             kind: BANNER_GOLD
@@ -1008,36 +1086,20 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
                 s.gibs[i].pos = s.gibs[i].pos.add(s.gibs[i].vel.scale(0.14))
             }
         }
-        spawn_contrail_strip(mut s.particles, hit_pos, gota.math.vec3(-2.6, 2.5, 1.8), 12, false)
+        spawn_preset_ribbon(mut s.trails, gota.math.vec3(-2.6, 2.5, 1.8), hit_pos, 16, false)
     }
 }
 
 priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
     let wf = s.width.to_f32()
     let hf = s.height.to_f32()
-    let sc = gota.math.clampf(hf / 720.0, 0.72, 1.55)
-    let m = 42.0 * sc
-    let card_gap = 24.0 * sc
-    let cards_w = wf - m * 2.0
-    let card_w = (cards_w - card_gap * 2.0) / 3.0
-    let card_y = m + 120.0 * sc
-    let card_h = 330.0 * sc
-    let bar_y = card_y + card_h + 28.0 * sc
-    let bar_h = 54.0 * sc
-    let p1_w = 240.0 * sc
-    let p2_w = 340.0 * sc
-    let p1_x = m
-    let p2_x = p1_x + p1_w + 18.0 * sc
-    let p3_x = p2_x + p2_w + 18.0 * sc
-    let cta_w = 380.0 * sc
-    let cta_h = 56.0 * sc
-    let cta_x = wf * 0.5 - cta_w * 0.5
-    let cta_y = bar_y + bar_h + 24.0 * sc
+    let ml = compute_menu_layout(wf, hf)
+    let sc = ml.sc
 
-    if py >= card_y && py <= card_y + card_h {
+    if py >= ml.card_y && py <= ml.card_y + ml.card_h {
         for i in 0u32..3u32 {
-            let cx = m + i.to_f32() * (card_w + card_gap)
-            if px >= cx && px <= cx + card_w {
+            let cx = ml.x0 + i.to_f32() * (ml.card_w + ml.card_gap)
+            if px >= cx && px <= cx + ml.card_w {
                 if s.selected_arena == i {
                     s.start_match()
                 } else {
@@ -1049,35 +1111,35 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
             }
         }
     }
-    if px >= cta_x && px <= cta_x + cta_w && py >= cta_y && py <= cta_y + cta_h {
+    if px >= ml.cta_x && px <= ml.cta_x + ml.cta_w && py >= ml.cta_y && py <= ml.cta_y + ml.cta_h {
         s.start_match()
         return
     }
-    if py >= bar_y && py <= bar_y + bar_h {
-        if px >= p1_x && px <= p1_x + p1_w * 0.5 {
+    if py >= ml.bar_y && py <= ml.bar_y + ml.bar_h {
+        if px >= ml.p1_x && px <= ml.p1_x + ml.p1_w * 0.5 {
             s.game_mode = GAME_DUEL
             let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0, 0.0)
             return
         }
-        if px > p1_x + p1_w * 0.5 && px <= p1_x + p1_w {
+        if px > ml.p1_x + ml.p1_w * 0.5 && px <= ml.p1_x + ml.p1_w {
             s.game_mode = GAME_FFA
             let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.12, 0.0)
             return
         }
-        let sk_x0 = p2_x + 76.0 * sc
-        let sk_w = 82.0 * sc
+        let sk_x0 = ml.p2_x + 70.0 * sc
+        let sk_w = (ml.p2_w - 82.0 * sc) / 3.0
         for i in 0u32..3u32 {
-            let x0 = sk_x0 + i.to_f32() * (sk_w + 4.0 * sc)
+            let x0 = sk_x0 + i.to_f32() * sk_w
             if px >= x0 && px <= x0 + sk_w {
                 s.bot_skill = i
                 let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
                 return
             }
         }
-        let mh_x0 = p3_x + 112.0 * sc
-        let mh_w = 80.0 * sc
+        let mh_x0 = ml.p3_x + 96.0 * sc
+        let mh_w = (ml.p3_w - 108.0 * sc) / 3.0
         for i in 0u32..3u32 {
-            let x0 = mh_x0 + i.to_f32() * (mh_w + 4.0 * sc)
+            let x0 = mh_x0 + i.to_f32() * mh_w
             if px >= x0 && px <= x0 + mh_w {
                 s.min_height_idx = i
                 let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.0 + i.to_f32() * 0.08, 0.0)
@@ -1087,10 +1149,36 @@ priv fn State.handle_menu_click(mut s: State, px: f32, py: f32) {
     }
 }
 
+priv fn State.handle_pause_click(mut s: State, px: f32, py: f32) {
+    let wf = s.width.to_f32()
+    let hf = s.height.to_f32()
+    let sc = hud_scale(wf, hf)
+    let pw = 460.0 * sc
+    let ph = 240.0 * sc
+    let bx = wf * 0.5 - pw * 0.5
+    let by = hf * 0.5 - ph * 0.5
+    if px >= bx + 36.0 * sc && px <= bx + pw - 36.0 * sc && py >= by + 104.0 * sc && py <= by + 148.0 * sc {
+        s.mode = MODE_PLAYING
+        s.fire_held = false
+        s.fire_queued = false
+        let _ = s.sfx.push(SFX_UI_CLICK, 0.75, 1.06, 0.0)
+        return
+    }
+    let bw2 = (pw - 86.0 * sc) * 0.5
+    if py >= by + 164.0 * sc && py <= by + 206.0 * sc {
+        if px >= bx + 36.0 * sc && px <= bx + 36.0 * sc + bw2 {
+            s.start_match()
+        } else if px >= bx + 50.0 * sc + bw2 && px <= bx + 50.0 * sc + bw2 * 2.0 {
+            s.mode = MODE_MENU
+            let _ = s.sfx.push(SFX_UI_CLICK, 0.75, 0.90, 0.0)
+        }
+    }
+}
+
 priv fn State.handle_postmatch_click(mut s: State, px: f32, py: f32) {
     let wf = s.width.to_f32()
     let hf = s.height.to_f32()
-    let sc = gota.math.clampf(hf / 720.0, 0.72, 1.55)
+    let sc = hud_scale(wf, hf)
     let card_w = 590.0 * sc
     let card_h = 620.0 * sc
     let cx = wf * 0.5 - card_w * 0.5
@@ -1128,12 +1216,16 @@ pub fn State.step_frame(
     }
 
     if s.shot_preset == 0 {
-        s.elapsed += safe_dt
         if s.mode == MODE_PLAYING {
-            if s.input.consume_pause() {
-                s.mode = MODE_MENU
+            if s.input.consume_restart() {
+                s.start_match()
+            } else if s.input.consume_pause() {
+                s.mode = MODE_PAUSED
+                s.fire_held = false
+                s.fire_queued = false
                 let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 0.90, 0.0)
             } else {
+                s.elapsed += safe_dt
                 s.sim_accum += safe_dt
                 let sub: u32 = 0
                 while s.sim_accum >= FIXED_DT && sub < MAX_SIM_SUBSTEPS {
@@ -1143,6 +1235,17 @@ pub fn State.step_frame(
                     if s.mode != MODE_PLAYING { break }
                 }
             }
+        } else if s.mode == MODE_PAUSED {
+            if s.input.consume_restart() {
+                s.start_match()
+            } else if s.input.consume_pause() {
+                s.mode = MODE_MENU
+                let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 0.88, 0.0)
+            }
+        } else {
+            s.elapsed += safe_dt
+            let _ = s.input.consume_restart()
+            let _ = s.input.consume_pause()
         }
     }
 
@@ -1211,7 +1314,16 @@ pub fn input_look(mut s: State, dx: f32, dy: f32) {
 
 @export("hemorush_input_pointer_lock")
 pub fn input_pointer_lock(mut s: State, locked: u32) {
-    s.input.pointer_locked = locked != 0
+    let now_locked = locked != 0
+    s.input.pointer_locked = now_locked
+    if now_locked {
+        s.was_pointer_locked = true
+    } else if s.was_pointer_locked && s.mode == MODE_PLAYING && s.shot_preset == 0 {
+        s.mode = MODE_PAUSED
+        s.fire_held = false
+        s.fire_queued = false
+        s.was_pointer_locked = false
+    }
 }
 
 @export("hemorush_input_gamepad")
@@ -1224,9 +1336,13 @@ pub fn input_gamepad(
     connected: u32,
 ) {
     s.input.on_gamepad(lx, ly, rx, ry, lt, rt, buttons, connected != 0)
-    if is_finite_f32(rt) && rt > 0.35 && s.mode == MODE_PLAYING {
-        s.fire_held = true
-    } else if connected != 0 && (!is_finite_f32(rt) || rt <= 0.20) {
+    if connected != 0 {
+        if is_finite_f32(rt) && rt > 0.35 && s.mode == MODE_PLAYING {
+            s.fire_held = true
+        } else if !is_finite_f32(rt) || rt <= 0.20 {
+            s.fire_held = false
+        }
+    } else {
         s.fire_held = false
     }
 }
@@ -1268,6 +1384,13 @@ pub fn input_key(mut s: State, code: u32, mods: u32, down: u32, repeat: u32) {
             s.min_height_idx = (s.min_height_idx + 1) % 3
             let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.10, 0.0)
         }
+    } else if s.mode == MODE_PAUSED {
+        if code == KEY_CODE_ENTER || code == 32 {
+            s.mode = MODE_PLAYING
+            s.fire_held = false
+            s.fire_queued = false
+            let _ = s.sfx.push(SFX_UI_CLICK, 0.72, 1.06, 0.0)
+        }
     } else if s.mode == MODE_POSTMATCH {
         if code == KEY_CODE_ENTER || code == 32 {
             s.start_match()
@@ -1292,6 +1415,8 @@ pub fn input_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel
     } else if kind == 2 && button == 0 {
         if s.mode == MODE_MENU {
             s.handle_menu_click(x, y)
+        } else if s.mode == MODE_PAUSED {
+            s.handle_pause_click(x, y)
         } else if s.mode == MODE_POSTMATCH {
             s.handle_postmatch_click(x, y)
         }
@@ -1301,6 +1426,11 @@ pub fn input_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel
 @export("hemorush_wants_pointer_lock")
 pub fn wants_pointer_lock(s: State) -> u32 {
     if s.mode == MODE_PLAYING && s.shot_preset == 0 { 1 } else { 0 }
+}
+
+@export("hemorush_is_muted")
+pub fn is_muted(s: State) -> u32 {
+    if s.sfx.muted { 1 } else { 0 }
 }
 
 @export("hemorush_set_arena")

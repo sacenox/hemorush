@@ -1,5 +1,27 @@
 namespace hemorush
 
+priv fn emit_pylons_instanced(
+    pylons: [PylonDef],
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+) {
+    let assets = [ASSET_PYLON_256, ASSET_PYLON_512, ASSET_PYLON_1024]
+    for a in 0u64..3u64 {
+        let aid = assets[a]
+        let off = w.data_len.to_u32()
+        let cnt: u32 = 0
+        for i in 0u64..pylons.len {
+            let p = pylons[i]
+            if p.asset_id != aid { continue }
+            if w.push_instance(mut data, p.x, 0.0, p.z, p.yaw, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) {
+                cnt += 1
+            }
+        }
+        w.emit_draw_asset_instanced(mut cmd, aid, cnt, 0, off)
+    }
+}
+
 priv fn emit_velodrome_arch(
     mut w: gota.render.CmdWriter,
     mut cmd: [u32],
@@ -46,10 +68,10 @@ priv fn emit_velodrome_arch(
         if w.push_instance(mut data, -16.0, 0.0, hz, std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
         if w.push_instance(mut data, 16.0, 0.0, hz, -std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
     }
-    if w.push_instance(mut data, -15.4, 0.0, -21.4, 0.7853982, 1.45, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
-    if w.push_instance(mut data, 15.4, 0.0, -21.4, -0.7853982, 1.45, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
-    if w.push_instance(mut data, -15.4, 0.0, 21.4, 2.3561945, 1.45, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
-    if w.push_instance(mut data, 15.4, 0.0, 21.4, -2.3561945, 1.45, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
+    if w.push_instance(mut data, -15.1, 0.0, -21.1, 0.7853982, 1.60, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
+    if w.push_instance(mut data, 15.1, 0.0, -21.1, -0.7853982, 1.60, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
+    if w.push_instance(mut data, -15.1, 0.0, 21.1, 2.3561945, 1.60, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
+    if w.push_instance(mut data, 15.1, 0.0, 21.1, -2.3561945, 1.60, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { hp_cnt += 1 }
     w.emit_draw_asset_instanced(mut cmd, ASSET_HALFPIPE, hp_cnt, 0, hp_off)
 
     let rm_off = w.data_len.to_u32()
@@ -64,24 +86,17 @@ priv fn emit_velodrome_arch(
     let wl_cnt: u32 = 0
     for ix in 0i32..9i32 {
         let wx = -16.0 + ix.to_f32() * 4.0
-        if w.push_instance(mut data, wx, 3.50, -24.2, 0.0, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
-        if w.push_instance(mut data, wx, 3.50, 24.2, gota.math.PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, wx, 3.50, -23.8, 0.0, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, wx, 3.50, 23.8, gota.math.PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
     }
     for iz in 0i32..12i32 {
         let wz = -22.0 + iz.to_f32() * 4.0
-        if w.push_instance(mut data, -18.2, 3.50, wz, std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
-        if w.push_instance(mut data, 18.2, 3.50, wz, -std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, -17.8, 3.50, wz, std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, 17.8, 3.50, wz, -std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
     }
     w.emit_draw_asset_instanced(mut cmd, ASSET_WALL, wl_cnt, 0, wl_off)
 
-    for i in 0u64..6u64 {
-        let p = VELODROME_PYLONS[i]
-        let model = gota.math.mat4_trs(gota.math.vec3(p.x, 0.0, p.z), p.yaw, gota.math.ONE)
-        w.emit_draw_asset(
-            mut cmd, mut data, p.asset_id, 0xFFFF_FFFFu32, 0, model,
-            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_ARENA,
-        )
-    }
+    emit_pylons_instanced(VELODROME_PYLONS, mut w, mut cmd, mut data)
 }
 
 priv fn emit_spire_pit_arch(
@@ -99,10 +114,10 @@ priv fn emit_spire_pit_arch(
             if w.push_instance(mut data, fx, 0.0, fz, 0.0, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { f_cnt += 1 }
         }
     }
-    let deck_xs = [-10.0f32, 10.0f32, -10.0f32, 10.0f32]
-    let deck_zs = [-10.0f32, -10.0f32, 10.0f32, 10.0f32]
+    let deck_xs = [-11.3f32, 11.3f32, -11.3f32, 11.3f32]
+    let deck_zs = [-11.3f32, -11.3f32, 11.3f32, 11.3f32]
     for i in 0u64..4u64 {
-        if w.push_instance(mut data, deck_xs[i], 3.50, deck_zs[i], 0.0, 1.15, 1.0, 1.15, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { f_cnt += 1 }
+        if w.push_instance(mut data, deck_xs[i], 3.50, deck_zs[i], 0.0, 1.28, 8.75, 1.28, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { f_cnt += 1 }
     }
     w.emit_draw_asset_instanced(mut cmd, ASSET_FLOOR, f_cnt, 0, f_off)
 
@@ -136,21 +151,14 @@ priv fn emit_spire_pit_arch(
     let wl_cnt: u32 = 0
     for k in 0i32..7i32 {
         let c = -12.0 + k.to_f32() * 4.0
-        if w.push_instance(mut data, c, 3.50, -14.2, 0.0, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
-        if w.push_instance(mut data, c, 3.50, 14.2, gota.math.PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
-        if w.push_instance(mut data, -14.2, 3.50, c, std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
-        if w.push_instance(mut data, 14.2, 3.50, c, -std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, c, 3.50, -13.7, 0.0, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, c, 3.50, 13.7, gota.math.PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, -13.7, 3.50, c, std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
+        if w.push_instance(mut data, 13.7, 3.50, c, -std.f32.HALF_PI, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
     }
     w.emit_draw_asset_instanced(mut cmd, ASSET_WALL, wl_cnt, 0, wl_off)
 
-    for i in 0u64..4u64 {
-        let p = SPIRE_PYLONS[i]
-        let model = gota.math.mat4_trs(gota.math.vec3(p.x, 0.0, p.z), p.yaw, gota.math.ONE)
-        w.emit_draw_asset(
-            mut cmd, mut data, p.asset_id, 0xFFFF_FFFFu32, 0, model,
-            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_ARENA,
-        )
-    }
+    emit_pylons_instanced(SPIRE_PYLONS, mut w, mut cmd, mut data)
 }
 
 priv fn emit_amphi_ring_arch(
@@ -182,7 +190,7 @@ priv fn emit_amphi_ring_arch(
         let ang = (i.to_f32() + 0.5) * step2
         let cx = gota.math.sinf(ang) * 15.9
         let cz = -gota.math.cosf(ang) * 15.9
-        if w.push_instance(mut data, cx, 2.30, cz, -ang, 1.65, 2.9, 0.98, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { f_cnt += 1 }
+        if w.push_instance(mut data, cx, 2.30, cz, -ang, 1.74, 2.9, 0.98, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { f_cnt += 1 }
     }
     w.emit_draw_asset_instanced(mut cmd, ASSET_FLOOR, f_cnt, 0, f_off)
 
@@ -204,7 +212,7 @@ priv fn emit_amphi_ring_arch(
         let ang = (i.to_f32() + 0.5) * step2
         let cx = gota.math.sinf(ang) * 15.9
         let cz = -gota.math.cosf(ang) * 15.9
-        if w.push_instance(mut data, cx, 2.30, cz, -ang, 1.65, 2.9, 0.98, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { fs_cnt += 1 }
+        if w.push_instance(mut data, cx, 2.30, cz, -ang, 1.74, 2.9, 0.98, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { fs_cnt += 1 }
     }
     w.emit_draw_asset_instanced(mut cmd, ASSET_FLOOR_STRIPE, fs_cnt, 0, fs_off)
 
@@ -230,20 +238,13 @@ priv fn emit_amphi_ring_arch(
     let wl_cnt: u32 = 0
     for i in 0u32..AMPHI_TIER2_SEGS {
         let ang = (i.to_f32() + 0.5) * step2
-        let cx = gota.math.sinf(ang) * 21.6
-        let cz = -gota.math.cosf(ang) * 21.6
+        let cx = gota.math.sinf(ang) * 21.2
+        let cz = -gota.math.cosf(ang) * 21.2
         if w.push_instance(mut data, cx, 5.80, cz, -ang, 2.25, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) { wl_cnt += 1 }
     }
     w.emit_draw_asset_instanced(mut cmd, ASSET_WALL, wl_cnt, 0, wl_off)
 
-    for i in 0u64..4u64 {
-        let p = AMPHI_PYLONS[i]
-        let model = gota.math.mat4_trs(gota.math.vec3(p.x, 0.0, p.z), p.yaw, gota.math.ONE)
-        w.emit_draw_asset(
-            mut cmd, mut data, p.asset_id, 0xFFFF_FFFFu32, 0, model,
-            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_ARENA,
-        )
-    }
+    emit_pylons_instanced(AMPHI_PYLONS, mut w, mut cmd, mut data)
 }
 
 priv fn emit_arena_architecture(
@@ -261,12 +262,73 @@ priv fn emit_arena_architecture(
     }
 
     let jp_cnt = arena_jumppad_count(arena)
+    let jp_off = w.data_len.to_u32()
+    let drawn: u32 = 0
     for i in 0u64..jp_cnt {
         let jp = arena_jumppad_pos(arena, i)
-        let model = gota.math.mat4_trs(jp, 0.0, gota.math.ONE)
-        w.emit_draw_asset(
-            mut cmd, mut data, ASSET_JUMPPAD, 0xFFFF_FFFFu32, 0, model,
-            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_ARENA,
+        if w.push_instance(mut data, jp.x, jp.y, jp.z, 0.0, 1.0, 1.0, 1.0, SHADING_ARENA, 1.0, 1.0, 1.0, 0.0) {
+            drawn += 1
+        }
+    }
+    w.emit_draw_asset_instanced(mut cmd, ASSET_JUMPPAD, drawn, 0, jp_off)
+}
+
+priv fn emit_rocket_trails(
+    trails: [RocketTrail; 16],
+    cam_pos: gota.math.Vec3,
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    mut idx: [u32],
+) {
+    let mb = gota.render.MeshBuilder.begin(w)
+    let sm = UV_SMOKE_TRAIL
+    for ti in 0u64..MAX_TRAILS {
+        let rt = trails[ti]
+        if !rt.active || rt.trail.count < 2 { continue }
+        let n = rt.trail.count.to_u64()
+        let start = (rt.trail.head.to_u64() + gota.vfx.MAX_RIBBON_POINTS - n) % gota.vfx.MAX_RIBBON_POINTS
+        let denom = (n - 1).to_f32()
+        let base_v = mb.verts
+        let pushed_pts: u32 = 0
+        for i in 0u64..n {
+            if w.data_len + 2 * gota.render.VERT_UV_STRIDE > data.len || w.idx_len + 6 > idx.len {
+                break
+            }
+            let idx_i = (start + i) % gota.vfx.MAX_RIBBON_POINTS
+            let cur = rt.trail.points[idx_i]
+            let prev_i = if i == 0 { idx_i } else { (start + i - 1) % gota.vfx.MAX_RIBBON_POINTS }
+            let next_i = if i + 1 == n { idx_i } else { (start + i + 1) % gota.vfx.MAX_RIBBON_POINTS }
+            let t_dir = rt.trail.points[next_i].pos.sub(rt.trail.points[prev_i].pos)
+                .normalize_or(gota.math.vec3(0.0, 0.0, -1.0))
+            let to_cam = cam_pos.sub(cur.pos).normalize_or(gota.math.vec3(0.0, 1.0, 0.0))
+            let side = t_dir.cross(to_cam).normalize_or(gota.math.vec3(1.0, 0.0, 0.0))
+
+            let along = i.to_f32() / denom
+            let life_frac = 1.0 - gota.math.clampf(cur.age / gota.math.maxf(cur.lifetime, 1.0e-5), 0.0, 1.0)
+            let w_scale = (0.35 + 0.65 * along) * life_frac
+            let half_w = cur.width * 0.5 * w_scale
+            let alpha = cur.a * (0.18 + 0.82 * along) * life_frac
+            let u = gota.math.lerpf(sm.u1, sm.u0, along)
+
+            let left = cur.pos.sub(side.scale(half_w))
+            let right = cur.pos.add(side.scale(half_w))
+            let _ = mb.vert_uv(mut w, mut data, left, to_cam, cur.r, cur.g, cur.b, alpha, u, sm.v0)
+            let _ = mb.vert_uv(mut w, mut data, right, to_cam, cur.r, cur.g, cur.b, alpha, u, sm.v1)
+            if pushed_pts > 0 {
+                let b = base_v + (pushed_pts - 1) * 2
+                mb.tri(mut w, mut idx, b, b + 1, b + 3)
+                mb.tri(mut w, mut idx, b, b + 3, b + 2)
+            }
+            pushed_pts += 1
+        }
+    }
+    if mb.verts > 0 && mb.indices > 0 {
+        mb.finish_uv(mut w, mut cmd, MESH_TRAILS)
+        let flags = gota.render.FLAG_ALPHA_BLEND | gota.render.FLAG_DOUBLE_SIDED | gota.render.FLAG_VERTEX_ALPHA | gota.render.FLAG_NO_DEPTH_WRITE
+        w.emit_draw_mesh(
+            mut cmd, mut data, MESH_TRAILS, flags, gota.math.IDENTITY_MAT4,
+            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, gota.render.SHADING_UNLIT,
         )
     }
 }
@@ -291,12 +353,12 @@ priv fn emit_gib_chunks(
             gota.math.quat_axis_angle(0.0, 1.0, 0.0, g.yaw),
             gota.math.quat_axis_angle(1.0, 0.0, 0.0, g.pitch),
         )
-        let hx = gota.math.quat_rotate(q, gota.math.vec3(s * 1.3, 0.0, 0.0))
-        let hy = gota.math.quat_rotate(q, gota.math.vec3(0.0, s * 0.75, 0.0))
-        let hz = gota.math.quat_rotate(q, gota.math.vec3(0.0, 0.0, s * 0.95))
-        let r = if g.is_crimson { 0.86 } else { 0.12 }
-        let gr = if g.is_crimson { 0.10 } else { 0.13 }
-        let b = if g.is_crimson { 0.10 } else { 0.15 }
+        let hx = gota.math.quat_rotate(q, gota.math.vec3(s * 1.4, 0.0, 0.0))
+        let hy = gota.math.quat_rotate(q, gota.math.vec3(0.0, s * 0.65, 0.0))
+        let hz = gota.math.quat_rotate(q, gota.math.vec3(0.0, 0.0, s * 0.90))
+        let r: f32 = if g.kind == 0 { 0.86 } else if g.kind == 1 { 0.90 } else { 0.10 }
+        let gr: f32 = if g.kind == 0 { 0.09 } else if g.kind == 1 { 0.88 } else { 0.11 }
+        let b: f32 = if g.kind == 0 { 0.09 } else if g.kind == 1 { 0.84 } else { 0.13 }
         let n_up = hy.normalize_or(gota.math.vec3(0.0, 1.0, 0.0))
         let n_f = hz.normalize_or(gota.math.vec3(0.0, 0.0, 1.0))
         let n_r = hx.normalize_or(gota.math.vec3(1.0, 0.0, 0.0))
@@ -312,18 +374,18 @@ priv fn emit_gib_chunks(
 
         mb.quad(mut w, mut data, mut idx, p001, p101, p111, p011, n_f, r, gr, b, 0.0)
         mb.quad(mut w, mut data, mut idx, p100, p000, p010, p110, n_f.neg(), r, gr, b, 0.0)
-        mb.quad(mut w, mut data, mut idx, p011, p111, p110, p010, n_up, r * 1.15, gr * 1.15, b * 1.15, 0.0)
-        mb.quad(mut w, mut data, mut idx, p000, p100, p101, p001, n_up.neg(), r * 0.7, gr * 0.7, b * 0.7, 0.0)
-        mb.quad(mut w, mut data, mut idx, p101, p100, p110, p111, n_r, r * 0.9, gr * 0.9, b * 0.9, 0.0)
-        mb.quad(mut w, mut data, mut idx, p000, p001, p011, p010, n_r.neg(), r * 0.9, gr * 0.9, b * 0.9, 0.0)
+        mb.quad(mut w, mut data, mut idx, p011, p111, p110, p010, n_up, r * 1.10, gr * 1.10, b * 1.10, 0.0)
+        mb.quad(mut w, mut data, mut idx, p000, p100, p101, p001, n_up.neg(), r * 0.70, gr * 0.70, b * 0.70, 0.0)
+        mb.quad(mut w, mut data, mut idx, p101, p100, p110, p111, n_r, r * 0.90, gr * 0.90, b * 0.90, 0.0)
+        mb.quad(mut w, mut data, mut idx, p000, p001, p011, p010, n_r.neg(), r * 0.90, gr * 0.90, b * 0.90, 0.0)
         count += 1
     }
-    if count > 0 {
+    if count > 0 && mb.verts > 0 && mb.indices > 0 {
         mb.finish(mut w, mut cmd, MESH_GIBS)
         w.emit_world_bind_tex(mut cmd, 0)
         w.emit_draw_mesh(
             mut cmd, mut data, MESH_GIBS, 0, gota.math.IDENTITY_MAT4,
-            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, gota.render.SHADING_PBR,
+            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, SHADING_ACTOR,
         )
     }
 }
@@ -339,46 +401,60 @@ priv fn emit_viewmodel(
     let player = s.pilots[0]
     if !player.alive { return }
     w.emit_clear_depth(mut cmd)
-    let vm_cam = gota.camera.make_viewmodel_camera(1.06, aspect, 0.04, 8.0)
-    let sun_dir = gota.math.vec3(-0.46, 0.80, -0.38).normalize()
-    w.emit_camera(mut cmd, mut data, vm_cam.view_proj, vm_cam.position, s.elapsed, sun_dir, 0.28, 0.0, 1.0)
+    let vm_lights = [gota.render.EMPTY_POINT_LIGHT; 1]
+    let vm_lc: u32 = 0
+    let od = player.overdrive_timer > 0.0
+    if s.muzzle_flash_timer > 0.0 {
+        let k = gota.math.clampf(s.muzzle_flash_timer / 0.11, 0.0, 1.0)
+        vm_lights[0] = gota.render.PointLight {
+            pos: gota.math.vec3(0.24, -0.18, -1.05)
+            radius: 2.2
+            r: if od { 0.22 } else { 1.0 }
+            g: if od { 0.88 } else { 0.34 }
+            b: if od { 1.0 } else { 0.16 }
+            intensity: 4.5 * k
+        }
+        vm_lc = 1
+    }
+    w.emit_point_lights(mut cmd, mut data, vm_lights, vm_lc)
 
-    let (fwd, right, up) = s.fps_cam.basis()
+    let vm_cam = gota.camera.make_viewmodel_camera(1.04, aspect, 0.04, 8.0)
+    let sun_dir = gota.math.vec3(-0.48, 0.78, 0.36).normalize()
+    w.emit_camera(mut cmd, mut data, vm_cam.view_proj, vm_cam.position, s.elapsed, sun_dir, 0.30, 0.0, 1.0)
+
+    let (_, right, _) = s.fps_cam.basis()
     let side_v = player.body.vel.dot(right)
     let sway_x = gota.math.clampf(-side_v * 0.0045, -0.045, 0.045) + gota.math.cosf(s.fps_cam.bob_phase * 0.5) * s.fps_cam.bob_amp * 0.45
     let sway_y = gota.math.clampf(-player.body.vel.y * 0.0025, -0.035, 0.035) - gota.math.absf(gota.math.sinf(s.fps_cam.bob_phase)) * s.fps_cam.bob_amp * 0.45
     let rec_t = gota.math.clampf(s.vm_recoil, 0.0, 1.0)
-    let rec_back = rec_t * 0.13
-    let rec_pitch = rec_t * 0.20
+    let rec_back = rec_t * 0.12
+    let rec_pitch = rec_t * 0.18
 
-    let vm_pos = gota.math.vec3(0.30 + sway_x, -0.26 + sway_y, -0.43 + rec_back)
+    let vm_pos = gota.math.vec3(0.27 + sway_x, -0.27 + sway_y, -0.48 + rec_back)
     let vm_rot = gota.math.mat4_mul(
-        gota.math.mat4_rotation_y(0.16),
+        gota.math.mat4_rotation_y(0.22),
         gota.math.mat4_mul(
             gota.math.mat4_rotation_x(0.03 + rec_pitch * 0.72),
             gota.math.mat4_rotation_z(-0.04 - side_v * 0.005),
         ),
     )
-    let vm_scale = gota.math.mat4_scale(0.94, 0.94, 0.94)
+    let vm_scale = gota.math.mat4_scale(0.92, 0.92, 0.92)
     let vm_model = gota.math.mat4_mul(
         gota.math.mat4_translation(vm_pos.x, vm_pos.y, vm_pos.z),
         gota.math.mat4_mul(vm_rot, vm_scale),
     )
 
-    let od = player.overdrive_timer > 0.0
-    let em_r: f32 = 0.0
-    let em_g: f32 = if od { 0.04 } else { 0.0 }
-    let em_b: f32 = if od { 0.08 } else { 0.0 }
+    let od_flag: f32 = if od { 1.0 } else { 0.0 }
     w.emit_draw_asset(
         mut cmd, mut data, ASSET_LAUNCHER_VM, 0xFFFF_FFFFu32, 0, vm_model,
-        1.0, 1.0, 1.0, 1.0, em_r, em_g, em_b, SHADING_ACTOR,
+        1.0, 1.0, 1.0, 1.0, 0.0, 0.0, od_flag, SHADING_ACTOR,
     )
 
     if s.muzzle_flash_timer > 0.0 {
         let t = gota.math.clampf(s.muzzle_flash_timer / 0.11, 0.0, 1.0)
-        let muz_local = gota.math.vec3(0.0, 0.075, -0.665)
+        let muz_local = gota.math.vec3(0.0, 0.075, -0.82)
         let muz_pos = gota.math.mat4_transform_point(vm_model, muz_local)
-        let sz = 0.09 + t * 0.09
+        let sz = 0.12 + t * 0.13
         let ca = gota.math.cosf(s.muzzle_angle)
         let sa = gota.math.sinf(s.muzzle_angle)
         let rx = gota.math.vec3(ca * sz, sa * sz, 0.0)
@@ -389,7 +465,7 @@ priv fn emit_viewmodel(
         let p3 = muz_pos.sub(rx).add(ry)
         let uv = UV_MUZZLE_BURST
         let mb = gota.render.MeshBuilder.begin(w)
-        let mr: f32 = if od { 0.45 } else { 1.0 }
+        let mr: f32 = if od { 0.40 } else { 1.0 }
         let mg: f32 = if od { 0.94 } else { 0.98 }
         let mbl: f32 = if od { 1.0 } else { 0.92 }
         mb.quad_uv(
@@ -399,25 +475,25 @@ priv fn emit_viewmodel(
             mr, mg, mbl, t,
             uv.u0, uv.v1, uv.u1, uv.v0,
         )
-        mb.finish_uv(mut w, mut cmd, MESH_MUZZLE)
-        w.emit_world_bind_tex(mut cmd, TEX_VFX)
-        let mflags = gota.render.FLAG_ALPHA_BLEND | gota.render.FLAG_DOUBLE_SIDED | gota.render.FLAG_VERTEX_ALPHA | gota.render.FLAG_NO_DEPTH_WRITE
-        w.emit_draw_mesh(
-            mut cmd, mut data, MESH_MUZZLE, mflags, gota.math.IDENTITY_MAT4,
-            1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, gota.render.SHADING_UNLIT,
-        )
+        if mb.verts > 0 && mb.indices > 0 {
+            mb.finish_uv(mut w, mut cmd, MESH_MUZZLE)
+            w.emit_world_bind_tex(mut cmd, TEX_VFX)
+            let mflags = gota.render.FLAG_ALPHA_BLEND | gota.render.FLAG_DOUBLE_SIDED | gota.render.FLAG_VERTEX_ALPHA | gota.render.FLAG_NO_DEPTH_WRITE
+            w.emit_draw_mesh(
+                mut cmd, mut data, MESH_MUZZLE, mflags, gota.math.IDENTITY_MAT4,
+                1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, gota.render.SHADING_UNLIT,
+            )
+        }
     }
-    let _ = fwd
-    let _ = up
 }
 
-priv fn bot_accent_tint(pid: u32) -> (f32, f32, f32, f32, f32, f32) {
+priv fn bot_accent_tint(pid: u32) -> (f32, f32, f32) {
     if pid == 2 {
-        (0.84, 0.90, 0.97, 0.0, 0.04, 0.08)
+        (0.91, 0.95, 1.0)
     } else if pid == 3 {
-        (0.98, 0.92, 0.80, 0.07, 0.03, 0.0)
+        (1.0, 0.96, 0.87)
     } else {
-        (1.0, 1.0, 1.0, 0.0, 0.0, 0.0)
+        (1.0, 1.0, 1.0)
     }
 }
 
@@ -430,10 +506,15 @@ pub fn emit_world_scene(
     mut data: [f32],
     mut idx: [u32],
 ) {
-    let aspect = if height > 0 { width.to_f32() / height.to_f32() } else { 16.0 / 9.0 }
-    let sun_dir = gota.math.vec3(-0.46, 0.80, -0.38).normalize()
+    if s.mode == MODE_MENU {
+        w.emit_clear(mut cmd, mut data, 0.925, 0.910, 0.875, 1.0)
+        return
+    }
 
-    let cam_pose = if s.mode == MODE_PLAYING {
+    let aspect = if height > 0 { width.to_f32() / height.to_f32() } else { 16.0 / 9.0 }
+    let sun_dir = gota.math.vec3(-0.46, 0.78, -0.42).normalize()
+
+    let cam_pose = if s.mode == MODE_PLAYING || s.mode == MODE_PAUSED {
         s.fps_cam.pose(aspect, 0.08, 180.0)
     } else {
         let ang = s.elapsed * 0.14
@@ -450,11 +531,11 @@ pub fn emit_world_scene(
         }
     }
 
-    let shadow_eye = sun_dir.scale(48.0)
+    let shadow_eye = sun_dir.scale(52.0)
     let shadow_view = gota.math.mat4_look_at(shadow_eye, gota.math.vec3(0.0, 2.0, 0.0), gota.math.vec3(0.0, 1.0, 0.0))
-    let shadow_proj = gota.math.mat4_ortho(-30.0, 30.0, -30.0, 30.0, 6.0, 108.0)
+    let shadow_proj = gota.math.mat4_ortho(-34.0, 34.0, -34.0, 34.0, 6.0, 118.0)
     let shadow_vp = gota.math.mat4_mul(shadow_proj, shadow_view)
-    w.emit_shadow_pass(mut cmd, mut data, shadow_vp, 0.0014, 0.44)
+    w.emit_shadow_pass(mut cmd, mut data, shadow_vp, 0.0014, 0.94)
     emit_arena_architecture(s.selected_arena, mut w, mut cmd, mut data)
     let pc = if s.pilot_count > 4 { 4u32 } else { s.pilot_count }
     for pid in 1u32..pc {
@@ -489,14 +570,14 @@ pub fn emit_world_scene(
         let fl = s.flashes[i]
         if !fl.active { continue }
         let k = 1.0 - gota.math.clampf(fl.age / gota.math.maxf(fl.duration, 0.01), 0.0, 1.0)
-        let inten = (if fl.is_gib { 6.2 } else { 4.0 }) * k * k
-        let rad = if fl.is_gib { 16.0 } else { 11.5 }
+        let inten = (if fl.is_gib { 22.0 } else { 15.0 }) * k * k
+        let rad = if fl.is_gib { 18.0 } else { 14.0 }
         pt_lights[lc.to_u64()] = gota.render.PointLight {
             pos: fl.pos
             radius: rad
             r: if fl.overdrive { 0.22 } else { 1.0 }
-            g: if fl.overdrive { 0.85 } else { 0.20 }
-            b: if fl.overdrive { 1.0 } else { 0.12 }
+            g: if fl.overdrive { 0.88 } else { 0.16 }
+            b: if fl.overdrive { 1.0 } else { 0.10 }
             intensity: inten
         }
         lc += 1
@@ -507,11 +588,11 @@ pub fn emit_world_scene(
         if !rk.active { continue }
         pt_lights[lc.to_u64()] = gota.render.PointLight {
             pos: rk.pos
-            radius: if rk.overdrive { 10.5 } else { 8.5 }
+            radius: if rk.overdrive { 13.0 } else { 11.0 }
             r: if rk.overdrive { 0.22 } else { 1.0 }
-            g: if rk.overdrive { 0.85 } else { 0.14 }
-            b: if rk.overdrive { 1.0 } else { 0.10 }
-            intensity: if rk.overdrive { 3.2 } else { 2.5 }
+            g: if rk.overdrive { 0.88 } else { 0.14 }
+            b: if rk.overdrive { 1.0 } else { 0.09 }
+            intensity: if rk.overdrive { 13.0 } else { 10.5 }
         }
         lc += 1
     }
@@ -520,11 +601,11 @@ pub fn emit_world_scene(
         let od = s.pilots[0].overdrive_timer > 0.0
         pt_lights[lc.to_u64()] = gota.render.PointLight {
             pos: cam_pose.position.add(cam_pose.forward.scale(1.1))
-            radius: 8.5
+            radius: 10.0
             r: if od { 0.22 } else { 1.0 }
-            g: if od { 0.85 } else { 0.32 }
-            b: if od { 1.0 } else { 0.18 }
-            intensity: 3.4 * k
+            g: if od { 0.88 } else { 0.28 }
+            b: if od { 1.0 } else { 0.14 }
+            intensity: 9.0 * k
         }
         lc += 1
     }
@@ -534,11 +615,11 @@ pub fn emit_world_scene(
         let jp = arena_jumppad_pos(s.selected_arena, i)
         pt_lights[lc.to_u64()] = gota.render.PointLight {
             pos: gota.math.vec3(jp.x, 0.65, jp.z)
-            radius: 5.5
-            r: 0.92
+            radius: 6.5
+            r: 0.94
             g: 0.12
             b: 0.11
-            intensity: 1.55
+            intensity: 4.5
         }
         lc += 1
     }
@@ -552,14 +633,12 @@ pub fn emit_world_scene(
         let feet = p.feet()
         let bones = eval_sprinter_bones(p, s.elapsed)
         let bot_model = gota.math.mat4_trs(feet, -p.yaw, gota.math.ONE)
-        let (tr, tg, tb, er0, eg0, eb0) = bot_accent_tint(pid)
-        let od = p.overdrive_timer > 0.0
+        let (tr, tg, tb) = bot_accent_tint(pid)
+        let od_flag: f32 = if p.overdrive_timer > 0.0 { 1.0 } else { 0.0 }
         w.emit_draw_skinned_asset(
             mut cmd, mut data, ASSET_SPRINTER, 0xFFFF_FFFFu32, 0, bot_model,
             tr, tg, tb, 1.0,
-            if od { 0.05 } else { er0 },
-            if od { 0.24 } else { eg0 },
-            if od { 0.32 } else { eb0 },
+            0.0, 0.0, od_flag,
             SHADING_ACTOR,
             bones,
             SPRINTER_BONE_COUNT,
@@ -574,12 +653,11 @@ pub fn emit_world_scene(
         let scale = if rk.overdrive { gota.math.vec3(1.55, 1.55, 1.75) } else { gota.math.vec3(1.45, 1.45, 1.55) }
         let model = gota.math.mat4_compose_trs(rk.pos, q, scale)
         let aid = if rk.overdrive { ASSET_ROCKET_OVERDRIVE } else { ASSET_ROCKET }
+        let od_flag: f32 = if rk.overdrive { 1.0 } else { 0.0 }
         w.emit_draw_asset(
             mut cmd, mut data, aid, 0xFFFF_FFFFu32, 0, model,
             1.0, 1.0, 1.0, 1.0,
-            if rk.overdrive { 0.14 } else { 0.42 },
-            if rk.overdrive { 0.56 } else { 0.06 },
-            if rk.overdrive { 0.72 } else { 0.04 },
+            0.0, 0.0, od_flag,
             SHADING_ACTOR,
         )
     }
@@ -588,12 +666,12 @@ pub fn emit_world_scene(
         let v = s.vials[i]
         if !v.active { continue }
         let bob = gota.math.sinf(s.elapsed * 3.8 + v.spin) * 0.12
-        let vp = gota.math.vec3(v.pos.x, v.pos.y + 0.25 + bob, v.pos.z)
+        let vp = gota.math.vec3(v.pos.x, v.pos.y + 0.18 + bob, v.pos.z)
         let model = gota.math.mat4_trs(vp, v.spin, gota.math.vec3(1.35, 1.35, 1.35))
         w.emit_draw_asset(
             mut cmd, mut data, ASSET_VIAL_PACK, 0xFFFF_FFFFu32, 0, model,
             1.0, 1.0, 1.0, 1.0,
-            0.22, 0.03, 0.03, SHADING_ACTOR,
+            0.0, 0.0, 0.0, SHADING_ACTOR,
         )
     }
 
@@ -601,11 +679,12 @@ pub fn emit_world_scene(
 
     w.emit_world_bind_tex(mut cmd, TEX_VFX)
     let _ = s.decals.emit_mesh(mut w, mut cmd, mut data, mut idx, MESH_DECALS)
+    emit_rocket_trails(s.trails, cam_pose.position, mut w, mut cmd, mut data, mut idx)
     let _ = s.particles.emit_mesh(mut w, mut cmd, mut data, mut idx, cam_pose.position, MESH_PARTICLES)
 
-    if s.mode == MODE_PLAYING {
+    if s.mode == MODE_PLAYING || s.mode == MODE_PAUSED {
         emit_viewmodel(s, aspect, mut w, mut cmd, mut data, mut idx)
     }
-    w.emit_outline_config(mut cmd, mut data, 0.70, 0.18, 0.071, 0.078, 0.090)
+    w.emit_outline_config(mut cmd, mut data, 0.72, 0.18, 0.071, 0.078, 0.090)
     w.emit_post_process(mut cmd, mut data, 1.10, 0.22, 0.06, 1.02)
 }
