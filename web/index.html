@@ -3,17 +3,49 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HEMORUSH</title>
+<title>HEMORUSH — Aerial Rocket Arena FPS</title>
+<meta name="description" content="Play HEMORUSH in your browser: a 120 Hz aerial rocket-arena FPS written in Blood and WebAssembly on Gota. Rocket jump and land midair airshots.">
+<link rel="canonical" href="https://hemorush.xonecas.io/">
+<meta name="theme-color" content="#ece8df">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HEMORUSH">
+<meta property="og:title" content="HEMORUSH — Aerial Rocket Arena FPS">
+<meta property="og:description" content="Play HEMORUSH in your browser: a 120 Hz aerial rocket-arena FPS written in Blood and WebAssembly on Gota. Rocket jump and land midair airshots.">
+<meta property="og:url" content="https://hemorush.xonecas.io/">
+<meta property="og:image" content="https://hemorush.xonecas.io/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="HEMORUSH live WebGL2 midair rocket explosion in the Blood Velodrome arena">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="HEMORUSH — Aerial Rocket Arena FPS">
+<meta name="twitter:description" content="Play HEMORUSH in your browser: a 120 Hz aerial rocket-arena FPS written in Blood and WebAssembly on Gota. Rocket jump and land midair airshots.">
+<meta name="twitter:image" content="https://hemorush.xonecas.io/og.jpg">
+<meta name="twitter:image:alt" content="HEMORUSH live WebGL2 midair rocket explosion in the Blood Velodrome arena">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%;overflow:hidden;background:#ece8df;color:#121417;font-family:Helvetica,Arial,sans-serif}
 #view{display:block;width:100vw;height:100vh;cursor:crosshair;touch-action:none}
 #problem{position:fixed;inset:16px;background:#ece8df;color:#dc1c1a;border:3px solid #121417;padding:16px;font:700 15px/1.4 monospace;white-space:pre-wrap;z-index:10}
+.nojs{position:fixed;inset:24px;margin:auto;max-width:560px;height:fit-content;background:#ece8df;color:#121417;border:3px solid #121417;padding:24px;font:500 15px/1.5 Helvetica,Arial,sans-serif;z-index:20}
+.nojs h1{font:800 24px/1.2 Helvetica,Arial,sans-serif;letter-spacing:0.06em;margin-bottom:10px;color:#dc1c1a}
+.nojs p{margin-bottom:10px}
+.nojs a{color:#dc1c1a;font-weight:700}
 </style>
 </head>
 <body>
-<canvas id="view"></canvas>
+<canvas id="view" aria-label="Hemorush 3D aerial rocket arena FPS"></canvas>
 <div id="problem" hidden></div>
+<noscript>
+<main class="nojs">
+<h1>HEMORUSH</h1>
+<p>HEMORUSH is a 120 Hz browser aerial rocket-arena FPS written in Blood (WebAssembly) on Gota. Air-strafe, rocket jump with zero self-damage, and score elevation-tiered midair airshots across three open-sky concrete arenas.</p>
+<p>JavaScript and WebGL2 are required to play.</p>
+<p><a href="https://github.com/sacenox/hemorush">Source on GitHub</a> · <a href="https://github.com/sacenox/gota">Built with Gota</a></p>
+</main>
+</noscript>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
