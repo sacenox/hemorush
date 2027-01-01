@@ -54,7 +54,6 @@ pub struct Rocket {
     pub trail_idx: i32
     pub pos: gota.math.Vec3
     pub vel: gota.math.Vec3
-    pub fire_y: f32
     pub age: f32
 }
 
@@ -65,7 +64,6 @@ pub const DEAD_ROCKET: Rocket = Rocket {
     trail_idx: -1
     pos: gota.math.ZERO
     vel: gota.math.ZERO
-    fire_y: 0.0
     age: 0.0
 }
 

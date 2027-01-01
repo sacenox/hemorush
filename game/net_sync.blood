@@ -20,6 +20,8 @@ pub const INP_JUMP_PRESS: u8 = 2
 pub const INP_FIRE_HELD: u8 = 4
 pub const INP_FIRE_PRESS: u8 = 8
 pub const INP_RESPAWN: u8 = 16
+pub const INP_PAUSED: u8 = 32
+pub const INP_VALID_MASK: u8 = INP_JUMP_HELD | INP_JUMP_PRESS | INP_FIRE_HELD | INP_FIRE_PRESS | INP_RESPAWN | INP_PAUSED
 
 pub const NET_POS_MIN: gota.math.Vec3 = gota.math.Vec3 { x: -32.0, y: -6.0, z: -32.0 }
 pub const NET_POS_MAX: gota.math.Vec3 = gota.math.Vec3 { x: 32.0, y: 42.0, z: 32.0 }
@@ -28,6 +30,8 @@ pub const NET_VEL_MAX: gota.math.Vec3 = gota.math.Vec3 { x: 64.0, y: 64.0, z: 64
 
 pub const NET_INPUT_INTERVAL: f32 = 1.0 / 60.0
 pub const NET_SNAPSHOT_INTERVAL: f32 = 1.0 / 30.0
+pub const NET_REMOTE_INPUT_TIMEOUT_SEC: f32 = 0.24
+pub const NET_PITCH_MAX_RAD: f32 = 1.55
 
 @repr(C)
 @derive(Copy)
@@ -62,6 +66,8 @@ pub struct RemoteInput {
     pub fire_held: bool
     pub fire_pressed: bool
     pub respawn_pressed: bool
+    pub paused: bool
+    pub stale_sec: f32
 }
 
 pub const EMPTY_REMOTE_INPUT: RemoteInput = RemoteInput {
@@ -75,6 +81,18 @@ pub const EMPTY_REMOTE_INPUT: RemoteInput = RemoteInput {
     fire_held: false
     fire_pressed: false
     respawn_pressed: false
+    paused: false
+    stale_sec: 0.0
+}
+
+pub fn RemoteInput.clear_controls(mut ri: RemoteInput) {
+    ri.move_x = 0.0
+    ri.move_y = 0.0
+    ri.jump_held = false
+    ri.jump_pressed = false
+    ri.fire_held = false
+    ri.fire_pressed = false
+    ri.respawn_pressed = false
 }
 
 @repr(C)
@@ -107,12 +125,14 @@ pub struct MpState {
     pub interp: [RemoteInterp; 4]
     pub sim_tick: u32
     pub last_snap_tick: u32
+    pub match_gen: u32
     pub input_seq: u32
     pub input_send_accum: f32
     pub snap_send_accum: f32
     pub pending_jump_press: bool
     pub pending_fire_press: bool
     pub pending_respawn: bool
+    pub was_playing: bool
     pub lobby_dirty: bool
     pub hello_dirty: bool
     pub host_disconnected: bool
@@ -140,12 +160,14 @@ pub fn empty_mp_state() -> MpState {
         interp: [EMPTY_REMOTE_INTERP; 4]
         sim_tick: 0
         last_snap_tick: 0
+        match_gen: 0
         input_seq: 0
         input_send_accum: 0.0
         snap_send_accum: 0.0
         pending_jump_press: false
         pending_fire_press: false
         pending_respawn: false
+        was_playing: false
         lobby_dirty: false
         hello_dirty: false
         host_disconnected: false
@@ -212,6 +234,51 @@ priv fn encode_axis_i8(v: f32) -> u8 {
 priv fn decode_axis_i8(b: u8) -> f32 {
     let signed: i32 = if b >= 128u8 { b.to_i32() - 256 } else { b.to_i32() }
     gota.math.clampf(signed.to_f32() / 127.0, -1.0, 1.0)
+}
+
+priv fn clamp_move_axes(mx: f32, my: f32) -> (f32, f32) {
+    if !is_finite_f32(mx) || !is_finite_f32(my) { return (0.0, 0.0) }
+    let cx = gota.math.clampf(mx, -1.0, 1.0)
+    let cy = gota.math.clampf(my, -1.0, 1.0)
+    let len2 = cx * cx + cy * cy
+    if len2 > 1.0 {
+        let inv = 1.0 / gota.math.sqrtf(len2)
+        (cx * inv, cy * inv)
+    } else {
+        (cx, cy)
+    }
+}
+
+priv fn wrap_yaw(yaw: f32) -> f32 {
+    let y = yaw
+    let pi = gota.math.PI
+    let tau = gota.math.TAU
+    while y > pi { y -= tau }
+    while y < -pi { y += tau }
+    y
+}
+
+priv fn sanitize_remote_angle(val: f32, fallback: f32) -> f32 {
+    if is_finite_f32(val) { val } else { fallback }
+}
+
+priv fn sanitize_callsign(src: gota.net.FixedBytes32) -> gota.net.FixedBytes32 {
+    let out = gota.net.EMPTY_BYTES32
+    let lim = if src.len > 16u32 { 16u64 } else { src.len.to_u64() }
+    let w: u64 = 0u64
+    for i in 0u64..lim {
+        let ch = src.data[i]
+        if ch >= 32u8 && ch <= 126u8 {
+            out.data[w] = ch
+            w += 1u64
+        }
+    }
+    out.len = w.to_u32()
+    out
+}
+
+priv fn State.mp_is_from_host(s: State, from_peer: u32) -> bool {
+    s.is_mp_client() && s.net_in.host_peer_id != 0u32 && from_peer == s.net_in.host_peer_id
 }
 
 pub fn State.is_mp_session(s: State) -> bool {
@@ -343,6 +410,14 @@ pub fn State.mp_host_lobby(mut s: State) {
     s.mp.demo_override = false
     s.mp.host_disconnected = false
     s.mp.active = true
+    s.mp.match_gen = 0
+    s.mp.sim_tick = 0
+    s.mp.last_snap_tick = 0
+    s.mp.input_seq = 0
+    s.mp.was_playing = false
+    s.mp.pending_jump_press = false
+    s.mp.pending_fire_press = false
+    s.mp.pending_respawn = false
     s.game_mode = GAME_MULTIPLAYER
     s.mode = MODE_LOBBY
     s.mp_clear_slots()
@@ -360,6 +435,14 @@ pub fn State.mp_join_lobby(mut s: State, code_or_url: gota.net.FixedBytes192) {
     s.mp.demo_override = false
     s.mp.host_disconnected = false
     s.mp.active = true
+    s.mp.match_gen = 0
+    s.mp.sim_tick = 0
+    s.mp.last_snap_tick = 0
+    s.mp.input_seq = 0
+    s.mp.was_playing = false
+    s.mp.pending_jump_press = false
+    s.mp.pending_fire_press = false
+    s.mp.pending_respawn = false
     s.game_mode = GAME_MULTIPLAYER
     s.mode = MODE_LOBBY
     s.mp_clear_slots()
@@ -374,6 +457,14 @@ pub fn State.mp_leave_lobby(mut s: State) {
     s.net_out.leave_lobby()
     s.mp.active = false
     s.mp.host_disconnected = false
+    s.mp.match_gen = 0
+    s.mp.sim_tick = 0
+    s.mp.last_snap_tick = 0
+    s.mp.input_seq = 0
+    s.mp.was_playing = false
+    s.mp.pending_jump_press = false
+    s.mp.pending_fire_press = false
+    s.mp.pending_respawn = false
     s.mp_clear_slots()
     s.mp.local_ping_ms = 0
     s.mode = MODE_LOBBY
@@ -413,6 +504,7 @@ pub fn State.mp_pilot_count_desired(s: State) -> u32 {
 pub fn State.mp_start_match(mut s: State) {
     if !s.is_mp_host() { return }
     s.game_mode = GAME_MULTIPLAYER
+    s.mp.match_gen += 1u32
     s.mp.sim_tick = 0
     s.mp.snap_send_accum = 0.0
     s.mp.toast_timer = 0.0
@@ -479,6 +571,7 @@ pub fn State.mp_send_lobby_state(mut s: State, target: gota.net.PeerTarget) {
         0u8
     }
     w.write_u8(mut buf, phase)
+    w.write_u32(mut buf, s.mp.match_gen)
     w.write_u8(mut buf, s.selected_arena.to_u8())
     w.write_u8(mut buf, s.min_height_idx.to_u8())
     w.write_u8(mut buf, s.bot_skill.to_u8())
@@ -524,7 +617,7 @@ pub fn State.mp_send_client_hello(mut s: State) {
 
 pub fn State.mp_send_client_input(mut s: State) {
     if !s.is_mp_client() || s.mp.demo_override { return }
-    if s.mode != MODE_PLAYING { return }
+    if s.mode != MODE_PLAYING || s.mp.match_gen == 0u32 { return }
     let lslot = if s.mp.local_slot < 4 { s.mp.local_slot.to_u64() } else { 0u64 }
     let (mx, my) = s.input.move_axes()
     let btns: u8 = 0u8
@@ -541,6 +634,7 @@ pub fn State.mp_send_client_input(mut s: State) {
     let buf = [0u8; 24]
     let w = gota.net.ByteWriter.new()
     w.write_u8(mut buf, PKT_CLIENT_INPUT)
+    w.write_u32(mut buf, s.mp.match_gen)
     w.write_u32(mut buf, s.mp.input_seq)
     w.write_u8(mut buf, encode_axis_i8(mx))
     w.write_u8(mut buf, encode_axis_i8(my))
@@ -548,6 +642,44 @@ pub fn State.mp_send_client_input(mut s: State) {
     w.write_yaw_pitch(mut buf, s.pilots[lslot].yaw, s.pilots[lslot].pitch)
     if !w.overflowed {
         s.net_out.send_packet(.Host, .Unreliable, buf, w.pos)
+    }
+}
+
+pub fn State.mp_send_neutral_client_input(mut s: State) {
+    if !s.is_mp_client() || s.mp.demo_override || s.mp.match_gen == 0u32 { return }
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot.to_u64() } else { 0u64 }
+    s.fire_held = false
+    s.fire_queued = false
+    s.mp.pending_jump_press = false
+    s.mp.pending_fire_press = false
+    s.mp.pending_respawn = false
+
+    s.mp.input_seq += 1u32
+    let buf = [0u8; 24]
+    let w = gota.net.ByteWriter.new()
+    w.write_u8(mut buf, PKT_CLIENT_INPUT)
+    w.write_u32(mut buf, s.mp.match_gen)
+    w.write_u32(mut buf, s.mp.input_seq)
+    w.write_u8(mut buf, encode_axis_i8(0.0))
+    w.write_u8(mut buf, encode_axis_i8(0.0))
+    w.write_u8(mut buf, INP_PAUSED)
+    w.write_yaw_pitch(mut buf, s.pilots[lslot].yaw, s.pilots[lslot].pitch)
+    if !w.overflowed {
+        s.net_out.send_packet(.Host, .Reliable, buf, w.pos)
+    }
+}
+
+pub fn State.mp_enter_pause(mut s: State) {
+    s.mode = MODE_PAUSED
+    s.fire_held = false
+    s.fire_queued = false
+    s.active_slider = -1
+    s.mp.pending_jump_press = false
+    s.mp.pending_fire_press = false
+    s.mp.pending_respawn = false
+    if s.is_mp_client() {
+        s.mp_send_neutral_client_input()
+        s.mp.was_playing = false
     }
 }
 
@@ -567,6 +699,7 @@ pub fn State.mp_send_snapshot(mut s: State, target: gota.net.PeerTarget) {
     let buf = [0u8; 640]
     let w = gota.net.ByteWriter.new()
     w.write_u8(mut buf, PKT_SNAPSHOT)
+    w.write_u32(mut buf, s.mp.match_gen)
     w.write_u32(mut buf, s.mp.sim_tick)
     w.write_f32(mut buf, s.match_timer)
     w.write_u8(mut buf, pc.to_u8())
@@ -637,6 +770,7 @@ pub fn State.mp_broadcast_combat_event(
     let buf = [0u8; 32]
     let w = gota.net.ByteWriter.new()
     w.write_u8(mut buf, PKT_COMBAT_EVENT)
+    w.write_u32(mut buf, s.mp.match_gen)
     w.write_u8(mut buf, ev_kind)
     w.write_u8(mut buf, a.to_u8())
     w.write_u8(mut buf, b.to_u8())
@@ -649,20 +783,66 @@ pub fn State.mp_broadcast_combat_event(
     }
 }
 
-priv fn State.mp_apply_lobby_state_pkt(mut s: State, buf: [u8], n: u64) {
-    if s.is_mp_host() || n < 12u64 { return }
+priv fn State.mp_reset_client_match_state(mut s: State, new_gen: u32, preserve_scores: bool) {
+    s.mode = MODE_PLAYING
+    s.game_mode = GAME_MULTIPLAYER
+    s.menu_settings_open = false
+    s.active_slider = -1
+    s.sim_accum = 0.0
+    s.fire_held = false
+    s.fire_queued = false
+    s.was_pointer_locked = false
+    s.vm_recoil = 0.0
+    s.muzzle_flash_timer = 0.0
+    s.mp.match_gen = new_gen
+    s.mp.last_snap_tick = 0
+    s.mp.input_seq = 0
+    s.mp.pending_jump_press = false
+    s.mp.pending_fire_press = false
+    s.mp.pending_respawn = false
+    s.mp.was_playing = true
+    s.stats = EMPTY_STATS
+    s.banner = EMPTY_BANNER
+    s.killfeed = [EMPTY_KILLFEED; 3]
+    s.rockets = [DEAD_ROCKET; 24]
+    s.trails = empty_rocket_trails()
+    s.vials = [DEAD_VIAL; 16]
+    s.flashes = [DEAD_FLASH; 12]
+    s.gibs = [DEAD_GIB; 32]
+    s.decals.clear()
+    s.particles.clear()
+    for i in 0u32..4u32 {
+        let idx = i.to_u64()
+        let (sp, syaw) = arena_spawn_point(s.selected_arena, i)
+        let prev_sc = if preserve_scores { s.pilots[idx].score } else { 0 }
+        let prev_ma = if preserve_scores { s.pilots[idx].midairs_count } else { 0u32 }
+        let prev_st = if preserve_scores { s.pilots[idx].stomps_count } else { 0u32 }
+        s.pilots[idx] = Pilot.spawn_at(sp, syaw, !s.mp.slots[idx].occupied)
+        s.pilots[idx].score = prev_sc
+        s.pilots[idx].midairs_count = prev_ma
+        s.pilots[idx].stomps_count = prev_st
+        s.mp.interp[idx] = EMPTY_REMOTE_INTERP
+    }
+    let lslot = if s.mp.local_slot < 4 { s.mp.local_slot.to_u64() } else { 0u64 }
+    s.fps_cam = gota.camera.FpsCamera.new(s.pilots[lslot].eye(), s.pilots[lslot].yaw, s.settings.camera_config())
+}
+
+priv fn State.mp_apply_lobby_state_pkt(mut s: State, from_peer: u32, buf: [u8], n: u64) {
+    if !s.mp_is_from_host(from_peer) || n < 16u64 { return }
     let r = gota.net.ByteReader.new(n)
     let _ = r.read_u8(buf)
     let phase = r.read_u8(buf)
+    let match_gen = r.read_u32(buf)
     let arena = r.read_u8(buf).to_u32()
     let minh = r.read_u8(buf).to_u32()
     let bskill = r.read_u8(buf).to_u32()
     let backfill = r.read_bool(buf)
     let pcount = r.read_u8(buf).to_u32()
     let mtimer = r.read_f32(buf)
-    if r.overflowed { return }
+    if r.overflowed || match_gen < s.mp.match_gen { return }
 
     let prev_mode = s.mode
+    let prev_gen = s.mp.match_gen
     if arena < ARENA_COUNT && (s.built_arena != arena || s.bvh_node_count == 0) {
         s.rebuild_bvh(arena)
     } else if arena < ARENA_COUNT {
@@ -672,7 +852,9 @@ priv fn State.mp_apply_lobby_state_pkt(mut s: State, buf: [u8], n: u64) {
     if bskill < 3u32 { s.bot_skill = bskill }
     s.mp.bot_backfill = backfill
     s.pilot_count = if pcount < 2u32 { 2u32 } else if pcount > 4u32 { 4u32 } else { pcount }
-    s.match_timer = mtimer
+    if is_finite_f32(mtimer) {
+        s.match_timer = gota.math.clampf(mtimer, 0.0, MATCH_DURATION_SEC)
+    }
 
     for i in 0u64..MAX_PILOTS {
         let occ = r.read_bool(buf)
@@ -682,9 +864,9 @@ priv fn State.mp_apply_lobby_state_pkt(mut s: State, buf: [u8], n: u64) {
         let mc = r.read_u8(buf).to_u32()
         let stc = r.read_u8(buf).to_u32()
         let nlen = r.read_u8(buf).to_u64()
+        if nlen > 32u64 { return }
         let cs = gota.net.EMPTY_BYTES32
-        let cap_n = if nlen < 32u64 { nlen } else { 32u64 }
-        cs.len = r.read_bytes(buf, mut cs.data, cap_n).to_u32()
+        cs.len = r.read_bytes(buf, mut cs.data, nlen).to_u32()
         if r.overflowed { return }
 
         let old_rtt = s.mp.slots[i].rtt_ms
@@ -694,7 +876,7 @@ priv fn State.mp_apply_lobby_state_pkt(mut s: State, buf: [u8], n: u64) {
             peer_id: pid
             livery: lv
             rtt_ms: old_rtt
-            callsign: cs
+            callsign: sanitize_callsign(cs)
         }
         s.pilots[i].is_bot = !occ
         s.pilots[i].score = sc
@@ -705,67 +887,48 @@ priv fn State.mp_apply_lobby_state_pkt(mut s: State, buf: [u8], n: u64) {
         }
     }
 
-    if phase == 1u8 && prev_mode != MODE_PLAYING && prev_mode != MODE_PAUSED {
-        s.mode = MODE_PLAYING
-        s.game_mode = GAME_MULTIPLAYER
-        s.menu_settings_open = false
-        s.active_slider = -1
-        s.sim_accum = 0.0
-        s.fire_held = false
-        s.fire_queued = false
-        s.was_pointer_locked = false
-        s.vm_recoil = 0.0
-        s.muzzle_flash_timer = 0.0
-        s.mp.last_snap_tick = 0
-        s.stats = EMPTY_STATS
-        s.banner = EMPTY_BANNER
-        s.killfeed = [EMPTY_KILLFEED; 3]
-        s.rockets = [DEAD_ROCKET; 24]
-        s.trails = empty_rocket_trails()
-        s.vials = [DEAD_VIAL; 16]
-        s.flashes = [DEAD_FLASH; 12]
-        s.gibs = [DEAD_GIB; 32]
-        s.decals.clear()
-        s.particles.clear()
-        for i in 0u32..4u32 {
-            let idx = i.to_u64()
-            let (sp, syaw) = arena_spawn_point(s.selected_arena, i)
-            let prev_sc = s.pilots[idx].score
-            let prev_ma = s.pilots[idx].midairs_count
-            let prev_st = s.pilots[idx].stomps_count
-            s.pilots[idx] = Pilot.spawn_at(sp, syaw, !s.mp.slots[idx].occupied)
-            s.pilots[idx].score = prev_sc
-            s.pilots[idx].midairs_count = prev_ma
-            s.pilots[idx].stomps_count = prev_st
-            s.mp.interp[idx] = EMPTY_REMOTE_INTERP
-        }
-        let lslot = if s.mp.local_slot < 4 { s.mp.local_slot.to_u64() } else { 0u64 }
-        s.fps_cam = gota.camera.FpsCamera.new(s.pilots[lslot].eye(), s.pilots[lslot].yaw, s.settings.camera_config())
+    if phase == 1u8 && ((prev_mode != MODE_PLAYING && prev_mode != MODE_PAUSED) || match_gen != prev_gen) {
+        s.mp_reset_client_match_state(match_gen, true)
         s.play_sfx(SFX_UI_CLICK, 0.78, 1.08, 0.0)
     } else if phase == 2u8 && prev_mode != MODE_POSTMATCH {
+        s.mp.match_gen = match_gen
+        s.mp.was_playing = false
         s.commit_match_records()
         s.mode = MODE_POSTMATCH
         s.play_sfx(SFX_UI_CLICK, 0.85, 0.90, 0.0)
     } else if phase == 0u8 && prev_mode != MODE_LOBBY {
+        s.mp.match_gen = match_gen
+        s.mp.was_playing = false
         s.mode = MODE_LOBBY
+    } else {
+        s.mp.match_gen = match_gen
     }
 }
 
-priv fn State.mp_apply_snapshot_pkt(mut s: State, buf: [u8], n: u64) {
-    if s.is_mp_host() || n < 12u64 { return }
+priv fn State.mp_apply_snapshot_pkt(mut s: State, from_peer: u32, buf: [u8], n: u64) {
+    if !s.mp_is_from_host(from_peer) || n < 16u64 { return }
     let r = gota.net.ByteReader.new(n)
     let _ = r.read_u8(buf)
+    let snap_gen = r.read_u32(buf)
     let snap_tick = r.read_u32(buf)
-    if snap_tick < s.mp.last_snap_tick { return }
     let mtimer = r.read_f32(buf)
     let pc = r.read_u8(buf).to_u32()
     let r_count = r.read_u8(buf).to_u32()
     let v_count = r.read_u8(buf).to_u32()
-    if r.overflowed || pc > 4u32 { return }
+    if r.overflowed || pc > 4u32 || r_count > MAX_ROCKETS.to_u32() || v_count > MAX_VIALS.to_u32() { return }
+    if snap_gen == 0u32 || snap_gen < s.mp.match_gen { return }
+    if snap_gen > s.mp.match_gen {
+        if s.mode != MODE_PLAYING && s.mode != MODE_PAUSED { return }
+        s.mp_reset_client_match_state(snap_gen, false)
+    } else if snap_tick < s.mp.last_snap_tick {
+        return
+    }
 
     s.mp.last_snap_tick = snap_tick
     s.mp.snapshots_rx += 1u32
-    s.match_timer = mtimer
+    if is_finite_f32(mtimer) {
+        s.match_timer = gota.math.clampf(mtimer, 0.0, MATCH_DURATION_SEC)
+    }
     s.pilot_count = if pc < 2u32 { 2u32 } else { pc }
     let lslot = s.mp.local_slot
 
@@ -856,7 +1019,6 @@ priv fn State.mp_apply_snapshot_pkt(mut s: State, buf: [u8], n: u64) {
                     trail_idx: tid
                     pos: rpos
                     vel: rvel
-                    fire_y: rpos.y
                     age: 0.0
                 }
             } else {
@@ -901,10 +1063,11 @@ priv fn State.mp_apply_snapshot_pkt(mut s: State, buf: [u8], n: u64) {
     }
 }
 
-priv fn State.mp_apply_combat_event_pkt(mut s: State, buf: [u8], n: u64) {
-    if s.is_mp_host() || n < 15u64 { return }
+priv fn State.mp_apply_combat_event_pkt(mut s: State, from_peer: u32, buf: [u8], n: u64) {
+    if !s.mp_is_from_host(from_peer) || n < 19u64 { return }
     let r = gota.net.ByteReader.new(n)
     let _ = r.read_u8(buf)
+    let ev_gen = r.read_u32(buf)
     let ev_kind = r.read_u8(buf)
     let a = r.read_u8(buf).to_u32()
     let b = r.read_u8(buf).to_u32()
@@ -912,7 +1075,7 @@ priv fn State.mp_apply_combat_event_pkt(mut s: State, buf: [u8], n: u64) {
     let height_u = r.read_i16(buf).to_i32()
     let flags = r.read_u8(buf)
     let pos = r.read_vec3_quant(buf, NET_POS_MIN, NET_POS_MAX)
-    if r.overflowed { return }
+    if r.overflowed || ev_gen == 0u32 || ev_gen != s.mp.match_gen { return }
 
     s.mp.events_rx += 1u32
     let lslot = s.mp.local_slot
@@ -1105,6 +1268,14 @@ pub fn State.mp_process_inbox(mut s: State) {
             .HostDisconnected => {
                 s.mp.host_disconnected = true
                 s.mp.active = false
+                s.mp.match_gen = 0
+                s.mp.sim_tick = 0
+                s.mp.last_snap_tick = 0
+                s.mp.input_seq = 0
+                s.mp.was_playing = false
+                s.mp.pending_jump_press = false
+                s.mp.pending_fire_press = false
+                s.mp.pending_respawn = false
                 s.mp_clear_slots()
                 s.mp.local_ping_ms = 0
                 s.fire_held = false
@@ -1142,58 +1313,77 @@ pub fn State.mp_process_inbox(mut s: State) {
             s.mp.unreliable_rx += 1u32
         }
         let kind = buf[0]
-        if kind == PKT_CLIENT_INPUT && s.is_mp_host() && n >= 12u64 {
+        if kind == PKT_CLIENT_INPUT && s.is_mp_host() && n >= 16u64 {
             let slot = s.mp_find_peer_slot(pkt.from_peer)
-            if slot > 0 {
+            if slot > 0 && slot < 4 && pkt.from_peer != s.net_in.local_peer_id
+                && (s.mode == MODE_PLAYING || s.mode == MODE_PAUSED)
+            {
                 let r = gota.net.ByteReader.new(n)
                 let _ = r.read_u8(buf)
+                let pkt_gen = r.read_u32(buf)
                 let seq = r.read_u32(buf)
-                let mx = decode_axis_i8(r.read_u8(buf))
-                let my = decode_axis_i8(r.read_u8(buf))
-                let btns = r.read_u8(buf)
-                let (yaw, pitch) = r.read_yaw_pitch(buf)
-                if !r.overflowed {
+                let raw_mx = decode_axis_i8(r.read_u8(buf))
+                let raw_my = decode_axis_i8(r.read_u8(buf))
+                let btns = r.read_u8(buf) & INP_VALID_MASK
+                let (raw_yaw, raw_pitch) = r.read_yaw_pitch(buf)
+                if !r.overflowed && pkt_gen != 0u32 && pkt_gen == s.mp.match_gen {
                     let idx = slot.to_u64()
-                    if seq >= s.mp.remote_inputs[idx].seq {
+                    if seq > s.mp.remote_inputs[idx].seq {
+                        let (mx, my) = clamp_move_axes(raw_mx, raw_my)
+                        let yaw = wrap_yaw(sanitize_remote_angle(raw_yaw, s.mp.remote_inputs[idx].yaw))
+                        let pitch = gota.math.clampf(
+                            sanitize_remote_angle(raw_pitch, s.mp.remote_inputs[idx].pitch),
+                            -NET_PITCH_MAX_RAD,
+                            NET_PITCH_MAX_RAD,
+                        )
                         s.mp.inputs_rx += 1u32
                         s.mp.remote_inputs[idx].seq = seq
-                        s.mp.remote_inputs[idx].move_x = mx
-                        s.mp.remote_inputs[idx].move_y = my
+                        s.mp.remote_inputs[idx].stale_sec = 0.0
                         s.mp.remote_inputs[idx].yaw = yaw
                         s.mp.remote_inputs[idx].pitch = pitch
-                        s.mp.remote_inputs[idx].jump_held = (btns & INP_JUMP_HELD) != 0u8
-                        if (btns & INP_JUMP_PRESS) != 0u8 { s.mp.remote_inputs[idx].jump_pressed = true }
-                        s.mp.remote_inputs[idx].fire_held = (btns & INP_FIRE_HELD) != 0u8
-                        if (btns & INP_FIRE_PRESS) != 0u8 { s.mp.remote_inputs[idx].fire_pressed = true }
-                        if (btns & INP_RESPAWN) != 0u8 { s.mp.remote_inputs[idx].respawn_pressed = true }
+                        if (btns & INP_PAUSED) != 0u8 {
+                            s.mp.remote_inputs[idx].paused = true
+                            s.mp.remote_inputs[idx].clear_controls()
+                        } else {
+                            s.mp.remote_inputs[idx].paused = false
+                            s.mp.remote_inputs[idx].move_x = mx
+                            s.mp.remote_inputs[idx].move_y = my
+                            s.mp.remote_inputs[idx].jump_held = (btns & INP_JUMP_HELD) != 0u8
+                            if (btns & INP_JUMP_PRESS) != 0u8 { s.mp.remote_inputs[idx].jump_pressed = true }
+                            s.mp.remote_inputs[idx].fire_held = (btns & INP_FIRE_HELD) != 0u8
+                            if (btns & INP_FIRE_PRESS) != 0u8 { s.mp.remote_inputs[idx].fire_pressed = true }
+                            if (btns & INP_RESPAWN) != 0u8 { s.mp.remote_inputs[idx].respawn_pressed = true }
+                        }
                     }
                 }
             }
         } else if kind == PKT_CLIENT_HELLO && s.is_mp_host() && n >= 3u64 {
             let slot = s.mp_find_peer_slot(pkt.from_peer)
-            if slot >= 0 {
+            if slot > 0 && slot < 4 && pkt.from_peer != s.net_in.local_peer_id {
                 let r = gota.net.ByteReader.new(n)
                 let _ = r.read_u8(buf)
                 let lv = r.read_u8(buf) % LIVERY_COUNT
                 let nlen = r.read_u8(buf).to_u64()
-                let cs = gota.net.EMPTY_BYTES32
-                let cap_n = if nlen < 32u64 { nlen } else { 32u64 }
-                cs.len = r.read_bytes(buf, mut cs.data, cap_n).to_u32()
-                if !r.overflowed {
-                    let idx = slot.to_u64()
-                    s.mp.slots[idx].livery = lv
-                    if !cs.is_empty() {
-                        s.mp.slots[idx].callsign = cs
+                if nlen <= 32u64 {
+                    let cs = gota.net.EMPTY_BYTES32
+                    cs.len = r.read_bytes(buf, mut cs.data, nlen).to_u32()
+                    if !r.overflowed {
+                        let clean_cs = sanitize_callsign(cs)
+                        let idx = slot.to_u64()
+                        s.mp.slots[idx].livery = lv
+                        if !clean_cs.is_empty() {
+                            s.mp.slots[idx].callsign = clean_cs
+                        }
+                        s.mp.lobby_dirty = true
                     }
-                    s.mp.lobby_dirty = true
                 }
             }
         } else if kind == PKT_LOBBY_STATE {
-            s.mp_apply_lobby_state_pkt(buf, n)
+            s.mp_apply_lobby_state_pkt(pkt.from_peer, buf, n)
         } else if kind == PKT_SNAPSHOT {
-            s.mp_apply_snapshot_pkt(buf, n)
+            s.mp_apply_snapshot_pkt(pkt.from_peer, buf, n)
         } else if kind == PKT_COMBAT_EVENT {
-            s.mp_apply_combat_event_pkt(buf, n)
+            s.mp_apply_combat_event_pkt(pkt.from_peer, buf, n)
         }
     }
 
@@ -1244,19 +1434,24 @@ pub fn State.mp_step_client_sim(mut s: State, dt: f32) {
         State.step_pilot_timers(mut s.pilots[pid.to_u64()], dt)
     }
 
-    let (ldx, ldy) = s.input.consume_look()
-    let (pad_rx, pad_ry) = s.input.look_axes()
-    s.fps_cam.look(ldx + pad_rx * 1500.0 * dt, ldy + pad_ry * 1180.0 * dt, cam_cfg)
-    s.pilots[lidx].yaw = s.fps_cam.yaw
-    s.pilots[lidx].pitch = s.fps_cam.pitch
+    let local_paused = s.mode == MODE_PAUSED
+    if !local_paused {
+        let (ldx, ldy) = s.input.consume_look()
+        let (pad_rx, pad_ry) = s.input.look_axes()
+        s.fps_cam.look(ldx + pad_rx * 1500.0 * dt, ldy + pad_ry * 1180.0 * dt, cam_cfg)
+        s.pilots[lidx].yaw = s.fps_cam.yaw
+        s.pilots[lidx].pitch = s.fps_cam.pitch
+    } else {
+        let _ = s.input.consume_look()
+    }
 
     if s.pilots[lidx].alive {
-        let (mx, my) = s.input.move_axes()
+        let (mx, my) = if local_paused { (0.0f32, 0.0f32) } else { s.input.move_axes() }
         let fwd_h = gota.math.vec3(gota.math.sinf(s.pilots[lidx].yaw), 0.0, -gota.math.cosf(s.pilots[lidx].yaw))
         let right_h = gota.math.vec3(gota.math.cosf(s.pilots[lidx].yaw), 0.0, gota.math.sinf(s.pilots[lidx].yaw))
         let wish = fwd_h.scale(my).add(right_h.scale(mx))
-        let j_held = s.input.jump_held()
-        let j_press = s.input.jump_queued
+        let j_held = !local_paused && s.input.jump_held()
+        let j_press = !local_paused && s.input.jump_queued
         if j_press { s.mp.pending_jump_press = true }
         s.input.jump_queued = false
         let res = gota.physics.step_capsule_slices(
@@ -1274,7 +1469,7 @@ pub fn State.mp_step_client_sim(mut s: State, dt: f32) {
             s.fps_cam.land_punch(res.land_speed * 0.45)
             s.play_sfx(SFX_LAND, gota.math.clampf(res.land_speed * 0.06, 0.25, 0.80), 1.0, 0.0)
         }
-        if s.fire_held || s.fire_queued {
+        if !local_paused && (s.fire_held || s.fire_queued) {
             if s.fire_queued { s.mp.pending_fire_press = true }
             s.fire_queued = false
             if s.pilots[lidx].fire_cooldown <= 0.0 {
@@ -1290,7 +1485,7 @@ pub fn State.mp_step_client_sim(mut s: State, dt: f32) {
             }
         }
     } else {
-        if s.input.jump_queued || s.fire_queued {
+        if !local_paused && (s.input.jump_queued || s.fire_queued) {
             s.mp.pending_respawn = true
         }
         s.input.jump_queued = false
@@ -1390,11 +1585,20 @@ pub fn State.mp_step_post_sim(mut s: State, dt: f32) {
             s.mp_send_client_hello()
         }
         if s.mode == MODE_PLAYING {
+            if !s.mp.was_playing {
+                s.mp.input_send_accum = NET_INPUT_INTERVAL
+            }
+            s.mp.was_playing = true
             s.mp.input_send_accum += dt
             if s.mp.input_send_accum >= NET_INPUT_INTERVAL {
                 s.mp.input_send_accum = 0.0
                 s.mp_send_client_input()
             }
+        } else {
+            if s.mp.was_playing {
+                s.mp_send_neutral_client_input()
+            }
+            s.mp.was_playing = false
         }
     }
 }

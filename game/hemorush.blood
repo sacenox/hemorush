@@ -402,7 +402,6 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
             trail_idx: -1
             pos: imm_pos
             vel: dir.scale(spd)
-            fire_y: shooter.body.pos.y
             age: 0.0
         }
         s.detonate_rocket(rk, imm_pos, -1)
@@ -419,7 +418,6 @@ pub fn State.fire_rocket(mut s: State, owner: u32) -> bool {
                 trail_idx: tid
                 pos: spawn_pos
                 vel: dir.scale(spd)
-                fire_y: shooter.body.pos.y
                 age: 0.0
             }
             break true
@@ -563,7 +561,7 @@ priv fn State.detonate_rocket(mut s: State, rk: Rocket, hit_pos: gota.math.Vec3,
         let airborne_kill = player_h_u >= min_h && player_h_u >= HARD_FLOOR_CUTOFF_U
 
         if airborne_kill {
-            let midheight_u = gota.math.maxf(0.0, meters_to_units(victim.body.pos.y - rk.fire_y))
+            let midheight_u = gota.math.maxf(0.0, player_h_u)
             s.gib_pilot(pid, rk.owner, midheight_u, false, rk.overdrive)
         } else {
             let falloff = if is_direct { 1.0 } else { gota.math.clampf(1.0 - dist / SPLASH_RADIUS_M, 0.15, 1.0) }
@@ -814,6 +812,10 @@ pub fn State.step_sim(mut s: State, dt: f32) {
         let idx = pid.to_u64()
         let is_human_remote = is_mp_host && s.mp.slots[idx].occupied
         if is_human_remote {
+            s.mp.remote_inputs[idx].stale_sec += dt
+            if s.mp.remote_inputs[idx].paused || s.mp.remote_inputs[idx].stale_sec >= NET_REMOTE_INPUT_TIMEOUT_SEC {
+                s.mp.remote_inputs[idx].clear_controls()
+            }
             let ri = s.mp.remote_inputs[idx]
             s.pilots[idx].is_bot = false
             s.pilots[idx].yaw = ri.yaw
@@ -1149,14 +1151,14 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
             active: true, owner: 0, overdrive: false, trail_idx: 0
             pos: gota.math.vec3(-1.6, 5.4, 1.4)
             vel: gota.math.vec3(-8.0, 8.0, -28.0)
-            fire_y: 3.0, age: 0.16
+            age: 0.16
         }
         spawn_preset_ribbon(mut s.trails, gota.math.vec3(-1.4, 3.2, 6.8), gota.math.vec3(-1.6, 5.4, 1.4), 14, false)
         s.rockets[1] = Rocket {
             active: true, owner: 2, overdrive: true, trail_idx: 1
             pos: gota.math.vec3(1.6, 7.8, -5.6)
             vel: gota.math.vec3(-16.0, 6.0, -22.0)
-            fire_y: 6.2, age: 0.12
+            age: 0.12
         }
         spawn_preset_ribbon(mut s.trails, gota.math.vec3(3.5, 6.4, -3.5), gota.math.vec3(1.6, 7.8, -5.6), 12, true)
         s.vials[0] = VialDrop { active: true, pos: gota.math.vec3(2.4, 0.2, 1.2), vel: gota.math.ZERO, age: 0.0, spin: 0.7 }
@@ -1255,7 +1257,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
             active: true, owner: 0, overdrive: true, trail_idx: 0
             pos: gota.math.vec3(-0.6, 8.2, 0.4)
             vel: gota.math.vec3(28.0, 16.0, -28.0)
-            fire_y: 5.2, age: 0.16
+            age: 0.16
         }
         spawn_preset_ribbon(mut s.trails, gota.math.vec3(-4.2, 5.8, 4.0), gota.math.vec3(-0.6, 8.2, 0.4), 14, true)
         s.pilots[0].overdrive_timer = 22.0
@@ -1295,14 +1297,14 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
             active: true, owner: 0, overdrive: false, trail_idx: 0
             pos: gota.math.vec3(1.8, 5.6, 2.2)
             vel: gota.math.vec3(7.0, 5.0, -28.0)
-            fire_y: 4.2, age: 0.2
+            age: 0.2
         }
         spawn_preset_ribbon(mut s.trails, gota.math.vec3(-0.2, 4.4, 8.8), gota.math.vec3(1.8, 5.6, 2.2), 14, false)
         s.rockets[1] = Rocket {
             active: true, owner: 1, overdrive: false, trail_idx: 1
             pos: gota.math.vec3(-1.4, 7.6, -4.4)
             vel: gota.math.vec3(26.0, -4.0, -6.0)
-            fire_y: 8.2, age: 0.14
+            age: 0.14
         }
         spawn_preset_ribbon(mut s.trails, gota.math.vec3(-4.2, 8.0, -3.6), gota.math.vec3(-1.4, 7.6, -4.4), 10, false)
         s.vials[0] = VialDrop { active: true, pos: gota.math.vec3(-3.0, 0.2, 3.2), vel: gota.math.ZERO, age: 0.0, spin: 0.9 }
@@ -1345,7 +1347,7 @@ pub fn State.apply_shot_preset(mut s: State, preset: u32) {
             active: true, owner: 0, overdrive: false, trail_idx: 0
             pos: gota.math.vec3(-0.3, 4.6, 0.2)
             vel: gota.math.vec3(10.0, 9.5, -26.0)
-            fire_y: 2.5, age: 0.20
+            age: 0.20
         }
         spawn_preset_ribbon(mut s.trails, gota.math.vec3(-2.2, 2.6, 4.8), gota.math.vec3(-0.3, 4.6, 0.2), 14, false)
         s.vials[0] = VialDrop {
@@ -1729,10 +1731,7 @@ pub fn State.step_frame(
                     s.start_match()
                 }
             } else if s.input.consume_pause() {
-                s.mode = MODE_PAUSED
-                s.fire_held = false
-                s.fire_queued = false
-                s.active_slider = -1
+                s.mp_enter_pause()
                 s.play_sfx(SFX_UI_CLICK, 0.72, 0.90, 0.0)
             } else {
                 s.elapsed += safe_dt
@@ -1859,10 +1858,7 @@ pub fn State.on_pointer_lock(mut s: State, locked: bool) {
     if locked {
         s.was_pointer_locked = true
     } else if s.was_pointer_locked && s.mode == MODE_PLAYING && s.shot_preset == 0 {
-        s.mode = MODE_PAUSED
-        s.fire_held = false
-        s.fire_queued = false
-        s.active_slider = -1
+        s.mp_enter_pause()
         s.was_pointer_locked = false
     }
 }

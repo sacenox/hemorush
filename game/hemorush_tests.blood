@@ -214,7 +214,7 @@ test "ground rocket hit deals zero damage and launches victim skyward" {
         active: true, owner: 0, overdrive: false, trail_idx: -1
         pos: gota.math.vec3(0.0, 0.90, 0.65)
         vel: gota.math.vec3(0.0, 0.0, -ROCKET_SPEED_M)
-        fire_y: 1.0, age: 0.0
+        age: 0.0
     }
     for _ in 0u32..8u32 { s.step_sim(FIXED_DT) }
     assert(s.pilots[1].alive)
@@ -234,7 +234,7 @@ test "min height filter bronze silver gold gates midair kills cleanly" {
         active: true, owner: 0, overdrive: false, trail_idx: -1
         pos: gota.math.vec3(0.0, 10.5, 1.0)
         vel: gota.math.vec3(0.0, 0.0, -ROCKET_SPEED_M)
-        fire_y: 1.0, age: 0.0
+        age: 0.0
     }
     for _ in 0u32..10u32 { s.step_sim(FIXED_DT) }
     assert(s.pilots[1].alive)
@@ -247,7 +247,7 @@ test "min height filter bronze silver gold gates midair kills cleanly" {
         active: true, owner: 0, overdrive: false, trail_idx: -1
         pos: gota.math.vec3(0.0, 19.5, 1.0)
         vel: gota.math.vec3(0.0, 0.0, -ROCKET_SPEED_M)
-        fire_y: 1.0, age: 0.0
+        age: 0.0
     }
     for _ in 0u32..10u32 { s.step_sim(FIXED_DT) }
     assert(!s.pilots[1].alive)
@@ -272,7 +272,7 @@ test "ffa 4p spawns three bots that target score and tie break properly" {
         active: true, owner: 1, overdrive: false, trail_idx: -1
         pos: gota.math.vec3(0.0, 12.5, 1.0)
         vel: gota.math.vec3(0.0, 0.0, -ROCKET_SPEED_M)
-        fire_y: 1.0, age: 0.0
+        age: 0.0
     }
     for _ in 0u32..10u32 { s.step_sim(FIXED_DT) }
     assert(!s.pilots[2].alive)
@@ -1091,4 +1091,497 @@ test "multiplayer join in progress resync and lobby text input" {
     assert(late.pilots[0].score == 7)
     assert(late.pilot_count == 4u32)
     assert(late.mp.snapshots_rx > 0u32)
+}
+
+test "issue 1 host restart mid-match resets client snapshot window and ignores stale gen" {
+    let cfg = gota.net.LoopbackConfig {
+        latency_ms: 8u32
+        jitter_ms: 0u32
+        drop_pct_x10: 0u16
+        reorder_pct_x10: 0u16
+        seed: 1001u64
+    }
+    let sim = gota.net.LoopbackNet.new(cfg)
+    let s0 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s1 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s2 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+
+    let host = State.new()
+    let c1 = State.new()
+    let c2 = State.new()
+    let cmd = [0u32; 4096]
+    let data = [0.0f32; 32768]
+    let idx = [0u32; 8192]
+
+    host.mp.bot_backfill = false
+    host.mp_host_lobby()
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+    sim.step(16u32)
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+
+    let code = gota.net.FixedBytes192.from_bytes(host.net_in.room_code.data, host.net_in.room_code.len.to_u64())
+    c1.mp_join_lobby(code)
+    for _ in 0u32..16u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    host.mp_start_match()
+    host.mp.sim_tick = 7200u32
+    host.pilots[0].score = 12
+    for _ in 0u32..12u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(c1.mode == MODE_PLAYING)
+    assert(c1.mp.match_gen == 1u32)
+    assert(c1.mp.last_snap_tick >= 7200u32)
+    assert(c1.pilots[0].score == 12)
+
+    c2.mp_join_lobby(code)
+    for _ in 0u32..16u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut c2, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(c1.mp.match_gen == 1u32)
+    assert(c1.pilots[0].score == 12)
+    assert(c2.mode == MODE_PLAYING)
+    assert(c2.mp.match_gen == 1u32)
+
+    c2.mp_enter_pause()
+    assert(c2.mode == MODE_PAUSED)
+
+    let c1_snaps_before = c1.mp.snapshots_rx
+    let c2_snaps_before = c2.mp.snapshots_rx
+    host.mp_start_match()
+    assert(host.mp.match_gen == 2u32)
+    assert(host.mp.sim_tick == 0u32)
+
+    let target_pos = gota.math.vec3(6.5, 4.2, -3.5)
+    host.pilots[0].body.pos = target_pos
+    host.pilots[0].body.vel = gota.math.ZERO
+    host.pilots[0].body.grounded = 0
+
+    for _ in 0u32..16u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut c2, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    assert(c1.mode == MODE_PLAYING)
+    assert(c2.mode == MODE_PLAYING)
+    assert(c1.mp.match_gen == 2u32)
+    assert(c2.mp.match_gen == 2u32)
+    assert(c1.mp.last_snap_tick < 200u32)
+    assert(c2.mp.last_snap_tick < 200u32)
+    assert(c1.mp.snapshots_rx > c1_snaps_before + 2u32)
+    assert(c2.mp.snapshots_rx > c2_snaps_before + 2u32)
+    assert(c1.pilots[0].score == 0)
+    assert(c1.pilots[0].body.pos.x > 4.0)
+
+    let stale_buf = [0u8; 64]
+    let sw = gota.net.ByteWriter.new()
+    sw.write_u8(mut stale_buf, PKT_SNAPSHOT)
+    sw.write_u32(mut stale_buf, 1u32)
+    sw.write_u32(mut stale_buf, 99999u32)
+    sw.write_f32(mut stale_buf, 10.0)
+    sw.write_u8(mut stale_buf, 2u8)
+    sw.write_u8(mut stale_buf, 0u8)
+    sw.write_u8(mut stale_buf, 0u8)
+    let snaps_now = c1.mp.snapshots_rx
+    let tick_now = c1.mp.last_snap_tick
+    host.net_out.send_packet(.Peer { id: c1.net_in.local_peer_id }, .Unreliable, stale_buf, sw.pos)
+    for _ in 0u32..4u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(c1.mp.match_gen == 2u32)
+    assert(c1.mp.last_snap_tick < 500u32)
+    assert(c1.mp.snapshots_rx >= snaps_now)
+    assert(tick_now < 500u32)
+}
+
+test "issue 2 paused and stalled clients stop moving and firing on host" {
+    let cfg = gota.net.LoopbackConfig {
+        latency_ms: 8u32
+        jitter_ms: 0u32
+        drop_pct_x10: 0u16
+        reorder_pct_x10: 0u16
+        seed: 2002u64
+    }
+    let sim = gota.net.LoopbackNet.new(cfg)
+    let s0 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s1 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s2 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+
+    let host = State.new()
+    let c1 = State.new()
+    let c2 = State.new()
+    let cmd = [0u32; 4096]
+    let data = [0.0f32; 32768]
+    let idx = [0u32; 8192]
+
+    host.mp.bot_backfill = false
+    host.mp_host_lobby()
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+    sim.step(16u32)
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+
+    let code = gota.net.FixedBytes192.from_bytes(host.net_in.room_code.data, host.net_in.room_code.len.to_u64())
+    c1.mp_join_lobby(code)
+    c2.mp_join_lobby(code)
+    for _ in 0u32..16u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut c2, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    host.mp_start_match()
+    for _ in 0u32..12u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut c2, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    c1.on_pointer_lock(true)
+    c1.on_scancode(gota.input.KEY_W, true)
+    c1.on_scancode(gota.input.KEY_SPACE, true)
+    c1.on_pointer(2u32, 0.0, 0.0, 0u32, 0.0)
+    c2.on_scancode(gota.input.KEY_W, true)
+    c2.on_pointer(2u32, 0.0, 0.0, 0u32, 0.0)
+
+    for _ in 0u32..10u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut c2, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(host.mp.remote_inputs[1].move_y > 0.5)
+    assert(host.mp.remote_inputs[1].fire_held)
+    assert(host.mp.remote_inputs[2].move_y > 0.5)
+    assert(host.mp.remote_inputs[2].fire_held)
+
+    c1.on_pointer_lock(false)
+    assert(c1.mode == MODE_PAUSED)
+    for _ in 0u32..6u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut c2, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(host.mp.remote_inputs[1].paused)
+    assert(host.mp.remote_inputs[1].move_x == 0.0)
+    assert(host.mp.remote_inputs[1].move_y == 0.0)
+    assert(!host.mp.remote_inputs[1].fire_held)
+    assert(!host.mp.remote_inputs[1].jump_held)
+
+    host.rockets = [DEAD_ROCKET; 24]
+    host.pilots[1].fire_cooldown = 0.0
+    for _ in 0u32..8u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    for i in 0u64..MAX_ROCKETS {
+        assert(!(host.rockets[i].active && host.rockets[i].owner == 1u32))
+    }
+
+    for _ in 0u32..24u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(host.mp.remote_inputs[2].stale_sec >= NET_REMOTE_INPUT_TIMEOUT_SEC)
+    assert(host.mp.remote_inputs[2].move_x == 0.0)
+    assert(host.mp.remote_inputs[2].move_y == 0.0)
+    assert(!host.mp.remote_inputs[2].fire_held)
+    assert(!host.mp.remote_inputs[2].jump_held)
+
+    host.rockets = [DEAD_ROCKET; 24]
+    host.pilots[2].fire_cooldown = 0.0
+    for _ in 0u32..8u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    for i in 0u64..MAX_ROCKETS {
+        assert(!(host.rockets[i].active && host.rockets[i].owner == 2u32))
+    }
+
+    c1.on_key_press(KEY_CODE_ENTER, 0u32)
+    assert(c1.mode == MODE_PLAYING)
+    for _ in 0u32..8u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut c1, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(!host.mp.remote_inputs[1].paused)
+    assert(host.mp.remote_inputs[1].move_y > 0.5)
+
+    c2.mp_leave_lobby()
+    pump_mp_peer(mut sim, s2, mut c2, mut cmd, mut data, mut idx)
+    for _ in 0u32..6u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(!host.mp.slots[2].occupied)
+    assert(host.mp.remote_inputs[2].move_y == 0.0)
+    assert(!host.mp.remote_inputs[2].fire_held)
+}
+
+test "issue 3 midair tier scores victim altitude above floor regardless of shooter altitude" {
+    let victim_pos = gota.math.vec3(0.0, 20.875, 0.0)
+
+    let s_high = make_test_state()
+    s_high.selected_arena = ARENA_VELODROME
+    s_high.start_match()
+    s_high.pilots[0].body.pos = gota.math.vec3(0.0, 15.0, 3.0)
+    s_high.pilots[0].body.grounded = 0
+    s_high.pilots[0].yaw = 0.0
+    s_high.pilots[0].pitch = gota.math.atan2f(victim_pos.y - s_high.pilots[0].eye().y, 3.0)
+    s_high.pilots[0].fire_cooldown = 0.0
+    s_high.pilots[1].body.pos = victim_pos
+    s_high.pilots[1].body.vel = gota.math.ZERO
+    s_high.pilots[1].body.grounded = 0
+    assert(s_high.fire_rocket(0))
+    for _ in 0u32..24u32 { s_high.step_sim(FIXED_DT) }
+    assert(!s_high.pilots[1].alive)
+    assert(s_high.pilots[0].score == 4)
+    assert(s_high.stats.gold == 1u32)
+    assert(s_high.stats.max_height_u >= 620 && s_high.stats.max_height_u <= 660)
+    assert(s_high.killfeed[0].kind == BANNER_GOLD)
+
+    let s_above = make_test_state()
+    s_above.selected_arena = ARENA_VELODROME
+    s_above.start_match()
+    s_above.pilots[0].body.pos = gota.math.vec3(0.0, 26.0, 3.0)
+    s_above.pilots[0].body.grounded = 0
+    s_above.pilots[0].yaw = 0.0
+    s_above.pilots[0].pitch = gota.math.atan2f(victim_pos.y - s_above.pilots[0].eye().y, 3.0)
+    s_above.pilots[0].fire_cooldown = 0.0
+    s_above.pilots[1].body.pos = victim_pos
+    s_above.pilots[1].body.vel = gota.math.ZERO
+    s_above.pilots[1].body.grounded = 0
+    assert(s_above.fire_rocket(0))
+    for _ in 0u32..24u32 { s_above.step_sim(FIXED_DT) }
+    assert(!s_above.pilots[1].alive)
+    assert(s_above.pilots[0].score == 4)
+    assert(s_above.stats.gold == 1u32)
+    assert(s_above.stats.max_height_u >= 620 && s_above.stats.max_height_u <= 660)
+
+    let s_ground = make_test_state()
+    s_ground.selected_arena = ARENA_VELODROME
+    s_ground.start_match()
+    s_ground.pilots[0].body.pos = gota.math.vec3(0.0, 0.90, 3.0)
+    s_ground.pilots[1].body.pos = victim_pos
+    s_ground.pilots[1].body.vel = gota.math.ZERO
+    s_ground.pilots[1].body.grounded = 0
+    s_ground.rockets[0] = Rocket {
+        active: true, owner: 0, overdrive: false, trail_idx: -1
+        pos: gota.math.vec3(0.0, victim_pos.y, 1.0)
+        vel: gota.math.vec3(0.0, 0.0, -ROCKET_SPEED_M)
+        age: 0.0
+    }
+    for _ in 0u32..10u32 { s_ground.step_sim(FIXED_DT) }
+    assert(!s_ground.pilots[1].alive)
+    assert(s_ground.pilots[0].score == 4)
+    assert(s_ground.stats.max_height_u >= 620 && s_ground.stats.max_height_u <= 660)
+}
+
+test "issue 4 clients reject spoofed non-host state packets and host clamps client inputs" {
+    let cfg = gota.net.LoopbackConfig {
+        latency_ms: 8u32
+        jitter_ms: 0u32
+        drop_pct_x10: 0u16
+        reorder_pct_x10: 0u16
+        seed: 4004u64
+    }
+    let sim = gota.net.LoopbackNet.new(cfg)
+    let s0 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s1 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+    let s2 = match sim.add_peer() { .Some(v) => v, .None => { assert(false); 0u32 } }
+
+    let host = State.new()
+    let victim = State.new()
+    let attacker = State.new()
+    let cmd = [0u32; 4096]
+    let data = [0.0f32; 32768]
+    let idx = [0u32; 8192]
+
+    host.mp.bot_backfill = false
+    host.mp_host_lobby()
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+    sim.step(16u32)
+    pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+
+    let code = gota.net.FixedBytes192.from_bytes(host.net_in.room_code.data, host.net_in.room_code.len.to_u64())
+    victim.mp_join_lobby(code)
+    attacker.mp_join_lobby(code)
+    for _ in 0u32..16u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut victim, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut attacker, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    host.mp_start_match()
+    for _ in 0u32..12u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut victim, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut attacker, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    let victim_peer = victim.net_in.local_peer_id
+    let victim_events_before = victim.mp.events_rx
+    let victim_arena_before = victim.selected_arena
+    let victim_minh_before = victim.min_height_idx
+
+    let fake_snap = [0u8; 32]
+    let fw1 = gota.net.ByteWriter.new()
+    fw1.write_u8(mut fake_snap, PKT_SNAPSHOT)
+    fw1.write_u32(mut fake_snap, 1u32)
+    fw1.write_u32(mut fake_snap, 0xFFFF_FFFFu32)
+    fw1.write_f32(mut fake_snap, 1.0)
+    fw1.write_u8(mut fake_snap, 0u8)
+    fw1.write_u8(mut fake_snap, 0u8)
+    fw1.write_u8(mut fake_snap, 0u8)
+    attacker.net_out.send_packet(.Peer { id: victim_peer }, .Unreliable, fake_snap, fw1.pos)
+
+    let fake_cev = [0u8; 32]
+    let fw2 = gota.net.ByteWriter.new()
+    fw2.write_u8(mut fake_cev, PKT_COMBAT_EVENT)
+    fw2.write_u32(mut fake_cev, 1u32)
+    fw2.write_u8(mut fake_cev, CEV_MATCH_END)
+    fw2.write_u8(mut fake_cev, 0u8)
+    fw2.write_u8(mut fake_cev, 0u8)
+    fw2.write_i16(mut fake_cev, 99i16)
+    fw2.write_i16(mut fake_cev, 999i16)
+    fw2.write_u8(mut fake_cev, 1u8)
+    fw2.write_vec3_quant(mut fake_cev, gota.math.ZERO, NET_POS_MIN, NET_POS_MAX)
+    attacker.net_out.send_packet(.Peer { id: victim_peer }, .Reliable, fake_cev, fw2.pos)
+
+    let fake_gib = [0u8; 32]
+    let fw2b = gota.net.ByteWriter.new()
+    fw2b.write_u8(mut fake_gib, PKT_COMBAT_EVENT)
+    fw2b.write_u32(mut fake_gib, 1u32)
+    fw2b.write_u8(mut fake_gib, CEV_MIDAIR_GIB)
+    fw2b.write_u8(mut fake_gib, 1u8)
+    fw2b.write_u8(mut fake_gib, 2u8)
+    fw2b.write_i16(mut fake_gib, 8i16)
+    fw2b.write_i16(mut fake_gib, 1200i16)
+    fw2b.write_u8(mut fake_gib, 9u8)
+    fw2b.write_vec3_quant(mut fake_gib, gota.math.ZERO, NET_POS_MIN, NET_POS_MAX)
+    attacker.net_out.send_packet(.Peer { id: victim_peer }, .Reliable, fake_gib, fw2b.pos)
+
+    let fake_od = [0u8; 32]
+    let fw2c = gota.net.ByteWriter.new()
+    fw2c.write_u8(mut fake_od, PKT_COMBAT_EVENT)
+    fw2c.write_u32(mut fake_od, 1u32)
+    fw2c.write_u8(mut fake_od, CEV_OVERDRIVE_ON)
+    fw2c.write_u8(mut fake_od, 2u8)
+    fw2c.write_u8(mut fake_od, 0u8)
+    fw2c.write_i16(mut fake_od, 0i16)
+    fw2c.write_i16(mut fake_od, 0i16)
+    fw2c.write_u8(mut fake_od, 1u8)
+    fw2c.write_vec3_quant(mut fake_od, gota.math.ZERO, NET_POS_MIN, NET_POS_MAX)
+    attacker.net_out.send_packet(.Peer { id: victim_peer }, .Reliable, fake_od, fw2c.pos)
+
+    let fake_lobby = [0u8; 128]
+    let fw3 = gota.net.ByteWriter.new()
+    fw3.write_u8(mut fake_lobby, PKT_LOBBY_STATE)
+    fw3.write_u8(mut fake_lobby, 2u8)
+    fw3.write_u32(mut fake_lobby, 9u32)
+    fw3.write_u8(mut fake_lobby, ARENA_AMPHI_RING.to_u8())
+    fw3.write_u8(mut fake_lobby, MINH_GOLD.to_u8())
+    fw3.write_u8(mut fake_lobby, SKILL_ACE.to_u8())
+    fw3.write_bool(mut fake_lobby, true)
+    fw3.write_u8(mut fake_lobby, 4u8)
+    fw3.write_f32(mut fake_lobby, 0.0)
+    for _ in 0u64..MAX_PILOTS {
+        fw3.write_bool(mut fake_lobby, false)
+        fw3.write_u32(mut fake_lobby, 0u32)
+        fw3.write_u8(mut fake_lobby, 0u8)
+        fw3.write_i16(mut fake_lobby, 0i16)
+        fw3.write_u8(mut fake_lobby, 0u8)
+        fw3.write_u8(mut fake_lobby, 0u8)
+        fw3.write_u8(mut fake_lobby, 0u8)
+    }
+    attacker.net_out.send_packet(.Peer { id: victim_peer }, .Reliable, fake_lobby, fw3.pos)
+
+    for _ in 0u32..8u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut victim, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut attacker, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+
+    assert(victim.mode == MODE_PLAYING)
+    assert(victim.mp.match_gen == 1u32)
+    assert(victim.mp.last_snap_tick < 1000u32)
+    assert(victim.mp.events_rx == victim_events_before)
+    assert(victim.pilots[1].alive)
+    assert(victim.pilots[2].score == 0)
+    assert(victim.pilots[2].overdrive_timer == 0.0)
+    assert(victim.selected_arena == victim_arena_before)
+    assert(victim.min_height_idx == victim_minh_before)
+    assert(!victim.records.dirty)
+
+    let snaps_after_attack = victim.mp.snapshots_rx
+    for _ in 0u32..8u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s1, mut victim, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(victim.mp.snapshots_rx > snaps_after_attack)
+
+    let atk_slot = host.mp_find_peer_slot(attacker.net_in.local_peer_id).to_u64()
+    let bad_inp = [0u8; 24]
+    let iw = gota.net.ByteWriter.new()
+    iw.write_u8(mut bad_inp, PKT_CLIENT_INPUT)
+    iw.write_u32(mut bad_inp, host.mp.match_gen)
+    iw.write_u32(mut bad_inp, host.mp.remote_inputs[atk_slot].seq + 50u32)
+    iw.write_u8(mut bad_inp, 127u8)
+    iw.write_u8(mut bad_inp, 127u8)
+    iw.write_u8(mut bad_inp, 0xFFu8)
+    iw.write_yaw_pitch(mut bad_inp, 9.0, 3.0)
+    attacker.net_out.send_packet(.Host, .Reliable, bad_inp, iw.pos)
+
+    for _ in 0u32..4u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut attacker, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    assert(host.mp.remote_inputs[atk_slot].paused)
+    assert(host.mp.remote_inputs[atk_slot].move_x == 0.0)
+    assert(host.mp.remote_inputs[atk_slot].move_y == 0.0)
+    assert(!host.mp.remote_inputs[atk_slot].fire_held)
+    assert(gota.math.absf(host.mp.remote_inputs[atk_slot].pitch) <= NET_PITCH_MAX_RAD + 0.001)
+    assert(gota.math.absf(host.mp.remote_inputs[atk_slot].yaw) <= gota.math.PI + 0.001)
+
+    let diag_inp = [0u8; 24]
+    let dw = gota.net.ByteWriter.new()
+    dw.write_u8(mut diag_inp, PKT_CLIENT_INPUT)
+    dw.write_u32(mut diag_inp, host.mp.match_gen)
+    dw.write_u32(mut diag_inp, host.mp.remote_inputs[atk_slot].seq + 10u32)
+    dw.write_u8(mut diag_inp, 127u8)
+    dw.write_u8(mut diag_inp, 127u8)
+    dw.write_u8(mut diag_inp, INP_FIRE_HELD)
+    dw.write_yaw_pitch(mut diag_inp, 0.5, 2.5)
+    attacker.net_out.send_packet(.Host, .Reliable, diag_inp, dw.pos)
+
+    for _ in 0u32..4u32 {
+        pump_mp_peer(mut sim, s0, mut host, mut cmd, mut data, mut idx)
+        pump_mp_peer(mut sim, s2, mut attacker, mut cmd, mut data, mut idx)
+        sim.step(16u32)
+    }
+    let rmx = host.mp.remote_inputs[atk_slot].move_x
+    let rmy = host.mp.remote_inputs[atk_slot].move_y
+    assert(rmx * rmx + rmy * rmy <= 1.001)
+    assert(gota.math.absf(host.mp.remote_inputs[atk_slot].pitch) <= NET_PITCH_MAX_RAD + 0.001)
 }
